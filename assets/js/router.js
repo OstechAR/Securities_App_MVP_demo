@@ -1,0 +1,65 @@
+/**
+ * Hash routing gives every screen a shareable URL and makes the browser back
+ * button work (the app is hosted as static files, so no server routing).
+ *
+ *   #/                         home
+ *   #/search?q=nvidia          search results
+ *   #/c/NVDA                   company overview
+ *   #/c/NVDA/<section>         research | compare | valuation | sources
+ *   #/<section>                section without a company (empty state)
+ */
+export const SECTIONS = Object.freeze(['research', 'compare', 'valuation', 'sources']);
+const SYMBOL_RE = /^[A-Z0-9.\-^=]{1,15}$/;
+
+export function normalizeSymbol(value) {
+  const s = String(value ?? '').trim().toUpperCase();
+  return SYMBOL_RE.test(s) ? s : null;
+}
+
+export function parseHash(hash) {
+  const cleaned = String(hash ?? '').replace(/^#/, '');
+  const [pathPart, queryPart = ''] = cleaned.split('?');
+  const parts = pathPart.split('/').filter(Boolean).map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  const params = new URLSearchParams(queryPart);
+
+  if (!parts.length) return { view: 'home' };
+  if (parts[0] === 'search') return { view: 'search', query: (params.get('q') || '').trim() };
+  if (parts[0] === 'c') {
+    const symbol = normalizeSymbol(parts[1]);
+    if (!symbol) return { view: 'home' };
+    const section = SECTIONS.includes(parts[2]) ? parts[2] : 'company';
+    return { view: section, symbol };
+  }
+  if (SECTIONS.includes(parts[0])) return { view: parts[0] };
+  return { view: 'home' };
+}
+
+export function buildHash(route) {
+  const { view, symbol, query } = route;
+  if (view === 'search') return `#/search?q=${encodeURIComponent(query || '')}`;
+  if (symbol && (view === 'company' || SECTIONS.includes(view))) {
+    return `#/c/${encodeURIComponent(symbol)}${view === 'company' ? '' : `/${view}`}`;
+  }
+  if (SECTIONS.includes(view)) return `#/${view}`;
+  return '#/';
+}
+
+export function navigate(route, { replace = false } = {}) {
+  const hash = buildHash(route);
+  if (location.hash === hash) {
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    return;
+  }
+  if (replace) {
+    history.replaceState(null, '', hash);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  } else {
+    location.hash = hash;
+  }
+}
