@@ -3,7 +3,8 @@
  * logic is unit-testable.
  */
 import { PRICE_MATCH_TOLERANCE_DAYS, SHORT_RANGES } from './config.js';
-import { isFiniteNumber, percentChange, toTime } from './format.js';
+import { hasTime, isFiniteNumber, percentChange, toTime } from './format.js';
+import { adjustPerShare, adjustedShares, annualFlows, detectSplits, instantRows, quarterFlows, sharesForPeriod } from './xbrl.js';
 
 const DAY_MS = 86_400_000;
 
@@ -17,6 +18,43 @@ export function normalizeHistory(history) {
     .map((p) => ({ date: p.datetime ?? p.date, t: pointTime(p), close: Number(p.close) }))
     .filter((p) => Number.isFinite(p.t))
     .sort((a, b) => a.t - b.t);
+}
+
+const RANGE_DAYS = { '1W': 7, '1M': 31, '1Y': 366, '5Y': 5 * 365.25 + 1, '10Y': 10 * 365.25 + 1 };
+
+/**
+ * Turn a /api/market-history response into chart rows for `range`.
+ *
+ * The API sizes responses by bar count, not by time, so "1D" arrives with
+ * several sessions and "1Y" with about seventeen months. Rows are trimmed to
+ * the window the label promises. Weekly and monthly bars are dated at the
+ * start of their period but carry the period's closing price, so they are
+ * re-dated to the period end; otherwise a fiscal year-end would be matched to
+ * the following month's close.
+ */
+export function prepareHistory(response, range, now = Date.now()) {
+  let rows = normalizeHistory(response?.history);
+  if (!rows.length) return rows;
+  const interval = String(response?.interval || '');
+  if (interval === '1month' || interval === '1week') {
+    rows = rows.map((r) => {
+      const d = new Date(r.t);
+      const end = interval === '1month' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0) : r.t + 4 * DAY_MS;
+      const t = Math.min(end, Math.max(r.t, now));
+      return { ...r, t, date: new Date(t).toISOString().slice(0, 10) };
+    });
+  }
+  const last = rows[rows.length - 1];
+  if (range === '1D') {
+    // The most recent trading session only.
+    const day = String(last.date).slice(0, 10);
+    const session = rows.filter((r) => String(r.date).slice(0, 10) === day);
+    return session.length >= 2 || !hasTime(last.date) ? session : rows;
+  }
+  const days = RANGE_DAYS[range];
+  if (!days) return rows;
+  const trimmed = rows.filter((r) => r.t >= last.t - days * DAY_MS);
+  return trimmed.length >= 2 ? trimmed : rows;
 }
 
 /** Collapse an XBRL metric into a date-sorted, de-duplicated series. */
@@ -83,15 +121,16 @@ export function summarizeHistory(rows) {
 export function buildCompareSeries(rawHistory, financials, analytics, range) {
   const history = normalizeHistory(rawHistory);
   if (!history.length) return { rows: [], short: SHORT_RANGES.has(range), reason: 'no-history' };
-  const shares = instantSeries(financials?.sharesOutstanding);
-  const assets = instantSeries(financials?.assets);
+  // Share counts are restated for stock splits so they match split-adjusted prices.
+  const shares = adjustedShares(financials?.sharesOutstanding);
+  const assets = instantRows(financials?.assets);
   const short = SHORT_RANGES.has(range);
   const rows = [];
 
   if (short) {
-    const lastDate = history[history.length - 1].date;
-    const sh = latestAtOrBefore(shares, lastDate)?.value ?? analytics?.sharesOutstanding;
-    const av = latestAtOrBefore(assets, lastDate)?.value ?? analytics?.totalAssets;
+    const lastT = history[history.length - 1].t;
+    const sh = latestAtOrBefore(shares, lastT)?.value ?? analytics?.sharesOutstanding;
+    const av = [...assets].reverse().find((a) => a.t <= lastT)?.val ?? analytics?.totalAssets;
     if (!isFiniteNumber(sh) || !isFiniteNumber(av)) return { rows: [], short, reason: 'no-fundamentals' };
     for (const p of history) {
       rows.push({ date: p.date, t: p.t, price: p.close, shares: Number(sh), marketCap: p.close * sh, assets: Number(av) });
@@ -102,10 +141,10 @@ export function buildCompareSeries(rawHistory, financials, analytics, range) {
     const tolerance = PRICE_MATCH_TOLERANCE_DAYS * DAY_MS;
     for (const a of assets) {
       if (a.t < start - tolerance || a.t > end + tolerance) continue;
-      const p = nearestByTime(history, a.date, tolerance);
-      const sh = latestAtOrBefore(shares, a.date);
+      const p = nearestByTime(history, a.t, tolerance);
+      const sh = sharesForPeriod(shares, a.t);
       if (!p || !sh) continue;
-      rows.push({ date: a.date, t: a.t, price: p.close, shares: sh.value, marketCap: p.close * sh.value, assets: a.value });
+      rows.push({ date: a.end, t: a.t, price: p.close, shares: sh.value, marketCap: p.close * sh.value, assets: a.val });
     }
   }
   return { rows, short, reason: rows.length < 2 ? 'insufficient-overlap' : null };
@@ -147,42 +186,37 @@ export function trendSentence(marketCapChange, assetChange) {
 
 /**
  * Historical annual P/E: market cap near fiscal year-end / annual net income.
- * Years whose year-end has no price within tolerance are skipped instead of
- * being matched to a price years away.
+ * Only full fiscal years count (10-K data also contains single quarters),
+ * share counts are split-adjusted, and years whose year-end has no price
+ * within tolerance are skipped rather than matched to a distant price.
  */
 export function buildPESeries(rawHistory, financials) {
   const history = normalizeHistory(rawHistory);
-  const shares = instantSeries(financials?.sharesOutstanding);
-  const byEnd = new Map();
-  for (const n of financials?.netIncome?.annual || []) {
-    if (!n?.end || !isFiniteNumber(n.val)) continue;
-    byEnd.set(n.end, n); // later filings restate earlier ones; keep the last seen
-  }
+  const shares = adjustedShares(financials?.sharesOutstanding);
   const tolerance = PRICE_MATCH_TOLERANCE_DAYS * DAY_MS;
   const out = [];
-  for (const [end, n] of byEnd) {
-    const income = Number(n.val);
-    if (!(income > 0)) continue;
-    const price = nearestByTime(history, end, tolerance);
-    const sh = latestAtOrBefore(shares, end);
+  for (const n of annualFlows(financials?.netIncome)) {
+    if (!(n.val > 0)) continue;
+    const price = nearestByTime(history, n.t, tolerance);
+    const sh = sharesForPeriod(shares, n.t);
     if (!price || !sh) continue;
-    const pe = (price.close * sh.value) / income;
-    if (Number.isFinite(pe) && pe > 0 && pe < 500) out.push({ date: end, t: toTime(end), pe });
+    const pe = (price.close * sh.value) / n.val;
+    if (Number.isFinite(pe) && pe > 0 && pe < 500) out.push({ date: n.end, t: n.t, pe });
   }
-  return out.sort((a, b) => a.t - b.t);
+  return out;
 }
 
-export function dividendRows(metric, limit = 12) {
-  const quarterly = metric?.quarterly || [];
-  const source = quarterly.length ? quarterly : metric?.annual || [];
-  const seen = new Map();
-  for (const row of source) {
-    if (!row?.end || !isFiniteNumber(row.val)) continue;
-    seen.set(`${row.end}|${row.fp ?? ''}`, { ...row, t: toTime(row.end), val: Number(row.val) });
-  }
+/**
+ * Dividend per share by period, restated for stock splits. Prefers discrete
+ * quarters (year-to-date totals are converted), falling back to fiscal years.
+ */
+export function dividendRows(metric, sharesMetric, limit = 12) {
+  const splits = detectSplits(sharesMetric);
+  const quarters = quarterFlows(metric);
+  const source = quarters.length >= 2 ? quarters : annualFlows(metric);
   return {
-    frequency: quarterly.length ? 'quarterly' : 'annual',
-    rows: [...seen.values()].sort((a, b) => a.t - b.t).slice(-limit),
+    frequency: quarters.length >= 2 ? 'quarterly' : 'annual',
+    rows: adjustPerShare(source, splits).filter((r) => r.val >= 0).slice(-limit),
   };
 }
 

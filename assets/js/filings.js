@@ -114,6 +114,9 @@ export function describeFiling(f) {
   const meaningful = items.filter((i) => i !== '9.01');
   let title;
   let tag = 'other';
+  if (f.likelyEarnings && !meaningful.length) {
+    return { title: 'Likely earnings release', tag: 'earnings', items: [], extra: [], formLabel: FORM_LABELS[form] || form, inferred: true };
+  }
   if (meaningful.length) {
     title = EIGHT_K_ITEMS[meaningful[0]] || `Item ${meaningful[0]}`;
     tag = meaningful.map((i) => ITEM_TAGS[i]).find(Boolean) || 'other';
@@ -140,7 +143,36 @@ export function latestOf(filings, predicate) {
   return sortByFilingDate(filings).find(predicate) || null;
 }
 
-export const isEarningsRelease = (f) => /^8-K/.test(upper(f.form)) && parseItems(f.items).includes('2.02');
+export const isEarningsRelease = (f) => /^8-K/.test(upper(f.form)) && (parseItems(f.items).includes('2.02') || Boolean(f.likelyEarnings));
+
+/**
+ * When the API doesn't pass 8-K item codes, earnings releases can't be
+ * identified for certain. This marks the 8-K filed closest to (and at most
+ * ten days before) each quarterly or annual report as a *likely* earnings
+ * release, which is how most companies time them. Filings that do carry item
+ * codes are never touched.
+ */
+export function annotateFilings(filings) {
+  if (!Array.isArray(filings)) return [];
+  const list = filings.filter((f) => f && typeof f === 'object');
+  if (list.some((f) => parseItems(f.items).length)) return list;
+  const likely = new Set();
+  for (const report of list) {
+    const cat = filingCategory(report.form);
+    if (cat !== 'annual' && cat !== 'quarterly') continue;
+    const filed = toTime(report.filingDate);
+    if (!Number.isFinite(filed)) continue;
+    let best = null;
+    for (const f of list) {
+      if (!/^8-K$/.test(upper(f.form))) continue;
+      const t = toTime(f.filingDate);
+      if (!Number.isFinite(t) || t > filed || filed - t > 10 * DAY) continue;
+      if (!best || t > toTime(best.filingDate)) best = f;
+    }
+    if (best) likely.add(best);
+  }
+  return list.map((f) => (likely.has(f) ? { ...f, likelyEarnings: true } : f));
+}
 
 /** Filings filed within ±`days` of `date`, nearest first. */
 export function filingsNear(filings, date, days = 7) {

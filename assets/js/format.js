@@ -74,6 +74,7 @@ export function direction(value) {
  */
 export function toTime(value) {
   if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value;
   const s = String(value ?? '').trim();
   if (!s) return NaN;
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(`${s}T00:00:00Z`);
@@ -104,6 +105,12 @@ export function formatDate(value, { time = 'auto' } = {}) {
   if (!Number.isFinite(t)) return DASH;
   const withTime = time === true || (time === 'auto' && hasTime(value));
   return (withTime ? dateTimeFmt : dateFmt).format(t);
+}
+
+/** Intraday bars are stamped in the exchange's local time (US Eastern). */
+export function formatMarketTime(value, opts) {
+  const text = formatDate(value, opts);
+  return hasTime(value) && text !== DASH ? `${text} ET` : text;
 }
 
 /** Axis tick labels sized to the span being displayed. */

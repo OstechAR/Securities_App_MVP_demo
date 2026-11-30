@@ -38,7 +38,7 @@ export function compareView(state) {
     </div>
   </section>`;
 
-  const method = html`<p class="notice">For 1D, 1W and 1M, assets are held at the latest reported balance-sheet value while market cap moves with price. For longer ranges, each reported balance sheet is paired with the closest market price (within 10 days) and the shares outstanding reported on or before that date. Co-movement does not establish causation.</p>`;
+  const method = html`<p class="notice">For 1D, 1W and 1M, assets are held at the latest reported balance-sheet value while market cap moves with price. For longer ranges, each reported balance sheet is paired with the closest market price (within 10 days) and the share count reported for that period, restated for later stock splits so it matches split-adjusted prices. Co-movement does not establish causation.</p>`;
 
   const head = html`${companyHeader(d, { compact: true })}${companyTabs(d.symbol, 'compare')}`;
   if (device === 'desktop') {

@@ -1,5 +1,5 @@
 import { html } from '../dom.js';
-import { currency, formatDate, percent } from '../format.js';
+import { currency, formatDate, formatMarketTime, percent } from '../format.js';
 import { icon } from '../icons.js';
 import { MAX_PORTFOLIOS, SEASON_DAYS, START_CASH, formatCountdown, roundShares, seasonInfo, valuePortfolio } from '../training.js';
 import { metric } from './common.js';
@@ -72,7 +72,7 @@ export function ticketEstimate(training) {
   const after = t.side === 'buy' ? p.cash - amount : p.cash + amount;
   const problem = t.side === 'buy' ? (amount > p.cash + 0.005 ? 'Exceeds available cash' : null) : shares > held + 1e-6 ? `You hold ${shareText(roundShares(held))} shares` : null;
   return html`<dl class="ticket-lines">
-      <div><dt>Latest price</dt><dd>${currency(t.price)}${t.asOf ? html` <span class="muted small">· ${formatDate(t.asOf)}</span>` : ''}</dd></div>
+      <div><dt>Latest price</dt><dd>${currency(t.price)}${t.asOf ? html` <span class="muted small">· ${formatMarketTime(t.asOf)}</span>` : ''}</dd></div>
       <div><dt>${t.side === 'buy' ? 'Shares to buy' : 'Shares to sell'}</dt><dd>${shareText(shares)}</dd></div>
       <div><dt>Estimated ${t.side === 'buy' ? 'cost' : 'proceeds'}</dt><dd>${currency(amount)}</dd></div>
       <div><dt>Cash after</dt><dd class="${after < -0.005 ? 'tone-down' : ''}">${currency(after)}</dd></div>

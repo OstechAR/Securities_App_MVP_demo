@@ -66,6 +66,6 @@ export function financialsView(state) {
   return html`${companyHeader(d, { compact: true })}${companyTabs(d.symbol, 'financials')}
     <div class="section-head"><div><p class="eyebrow">Reported XBRL facts</p><h2 class="section-title">Financial statements</h2></div>${toggle}</div>
     <section class="card fin-card" aria-label="${period} financial statements">${body}
-      <p class="muted small section-foot">Figures are as tagged in SEC filings and may include restatements. Quarterly flow figures can be fiscal-year-to-date as reported. Change compares the latest period with the one before it${device === 'mobile' ? '; rotate or use a larger screen for the full history' : ''}. <a class="text-link" href="#/c/${d.symbol}/documents">Open the source reports</a></p>
+      <p class="muted small section-foot">Figures are as tagged in SEC filings, using the latest restatement of each period. Quarterly figures are discrete three-month amounts (derived from year-to-date totals where needed). A dash means the company didn't report that item under this tag for the period. ${statements.splitAdjusted ? 'Share counts and per-share figures are restated for stock splits. ' : ''}Change compares the latest period with the one before it${device === 'mobile' ? '; rotate or use a larger screen for the full history' : ''}. <a class="text-link" href="#/c/${d.symbol}/documents">Open the source reports</a></p>
     </section>`;
 }

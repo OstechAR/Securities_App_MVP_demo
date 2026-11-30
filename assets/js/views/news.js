@@ -49,7 +49,7 @@ export function newsView(state) {
   const announcements = html`<section class="card" aria-labelledby="announceTitle">
     <div class="card-head"><div><p class="eyebrow">From SEC EDGAR</p><h2 class="card-title" id="announceTitle">Company announcements</h2></div><span class="tag">${events.length}</span></div>
     <div class="chip-row filter-row" role="group" aria-label="Filter announcements">
-      ${NEWS_FILTERS.map((k) => html`<button type="button" class="chip ${filter === k ? 'active' : ''}" aria-pressed="${filter === k}" data-action="news-filter" data-filter="${k}" ${counts[k] ? '' : 'disabled'}>${k === 'all' ? 'All' : TAG_LABELS[k]}<span class="chip-count">${counts[k]}</span></button>`)}
+      ${NEWS_FILTERS.filter((k) => counts[k] || k === filter).map((k) => html`<button type="button" class="chip ${filter === k ? 'active' : ''}" aria-pressed="${filter === k}" data-action="news-filter" data-filter="${k}">${k === 'all' ? 'All' : TAG_LABELS[k]}<span class="chip-count">${counts[k]}</span></button>`)}
     </div>
     ${events.length ? html`<ol class="event-list" role="list">${events.slice(0, 30).map((f) => filingRow(f))}</ol>` : html`<p class="notice">No announcements in this category among the filings returned.</p>`}
     <p class="muted small section-foot">Material events must be reported on Form 8-K within four business days, which makes these filings the company's own primary-source news.</p>
