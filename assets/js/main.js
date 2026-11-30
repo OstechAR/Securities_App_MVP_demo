@@ -5,14 +5,12 @@
  */
 import { createApi, isAbort } from './api.js';
 import { createLineChart } from './components/chart.js';
-import { createAssistant } from './components/assistant.js';
 import { showToast } from './components/toast.js';
 import { enhanceTypeaheads } from './components/typeahead.js';
 import { API_BASE, DEFAULT_RANGE, HEALTH_INTERVAL_MS, INTRADAY_RANGES, QUICK_PICKS, RANGES, RECENT_LIMIT } from './config.js';
 import { watchDevice } from './device.js';
 import { byId, html, setHtml } from './dom.js';
 import { compactCurrency, formatAxisDate, formatDate } from './format.js';
-import { buildPrompt } from './prompts.js';
 import { buildHash, navigate, normalizeSymbol, parseHash, SECTIONS } from './router.js';
 import { buildCompareSeries, buildPESeries, compareTrend, indexRows, normalizeHistory, summarizeHistory } from './series.js';
 import { readJSON, writeJSON } from './storage.js';
@@ -22,7 +20,9 @@ import { companyView, priceContext, priceStats } from './views/company.js';
 import { homeView } from './views/home.js';
 import { researchView } from './views/research.js';
 import { searchView } from './views/search.js';
-import { sourcesView } from './views/sources.js';
+import { documentsView } from './views/documents.js';
+import { financialsView } from './views/financials.js';
+import { newsView } from './views/news.js';
 import { valuationView } from './views/valuation.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -42,7 +42,12 @@ const state = {
   compareMode: 'actual',
   /** Selected point per chart, stored by timestamp so it survives re-renders. */
   selection: { price: null, compare: null, pe: null },
-  filings: { filter: 'all', limit: 10 },
+  filings: { filter: 'all', limit: 15, query: '' },
+  news: { status: 'idle', items: [] },
+  newsFilter: 'all',
+  finPeriod: 'annual',
+  checklist: {},
+  newsSupported: false,
   recent: readJSON('recent', []).filter((r) => r && normalizeSymbol(r.symbol)),
 };
 
@@ -79,8 +84,10 @@ async function loadCompany(symbol) {
   for (const key of historyCache.keys()) if (!key.startsWith(`${symbol}|`)) historyCache.delete(key);
   state.company = { symbol, status: 'loading', data: null, error: null };
   state.selection = { price: null, compare: null, pe: null };
-  state.filings = { filter: 'all', limit: 10 };
-  assistant.reset();
+  state.filings = { filter: 'all', limit: 15, query: '' };
+  state.newsFilter = 'all';
+  state.news = { status: state.newsSupported ? 'idle' : 'unsupported', items: [] };
+  state.checklist = readJSON(`checklist:${symbol}`, {});
   render();
   try {
     const data = await api.company(symbol, { signal: controller.signal });
@@ -89,11 +96,25 @@ async function loadCompany(symbol) {
     state.company = { symbol, status: 'ready', data, error: null };
     rememberRecent(data);
     getHistory(symbol, state.range).catch(() => {}); // warm the chart
+    if (state.newsSupported) loadNews(symbol);
   } catch (error) {
     if (isAbort(error) || companyController !== controller) return;
     state.company = { symbol, status: 'error', data: null, error: error.message };
   }
   render();
+}
+
+async function loadNews(symbol) {
+  state.news = { status: 'loading', items: [] };
+  try {
+    const d = await api.news(symbol);
+    if (state.company.symbol !== symbol) return;
+    state.news = { status: 'ready', items: Array.isArray(d.articles) ? d.articles : Array.isArray(d.news) ? d.news : [] };
+  } catch (error) {
+    if (state.company.symbol !== symbol || isAbort(error)) return;
+    state.news = { status: 'error', items: [] };
+  }
+  if (state.route.view === 'news') render();
 }
 
 async function runSearch(query) {
@@ -122,8 +143,17 @@ async function runSearch(query) {
 async function checkHealth() {
   try {
     const d = await api.health();
-    const label = d.demo ? 'Demo data' : d.priceProvider ? (d.ai ? 'Live + AI' : 'Live data') : d.ai ? 'SEC + AI' : 'SEC only';
+    const label = d.demo ? 'Demo data' : d.priceProvider ? 'Live data' : 'SEC only';
     state.health = { status: 'online', label };
+    const newsNow = Boolean(d.news);
+    if (newsNow !== state.newsSupported) {
+      state.newsSupported = newsNow;
+      if (state.company.status === 'ready') {
+        if (newsNow) loadNews(state.company.symbol);
+        else state.news = { status: 'unsupported', items: [] };
+        if (state.route.view === 'news') render();
+      }
+    }
   } catch {
     state.health = { status: 'offline', label: 'API offline' };
   }
@@ -165,8 +195,26 @@ function focusHeading() {
 
 /* ------------------------------------------------------------- rendering */
 
-const VIEWS = { home: homeView, search: searchView, company: companyView, research: researchView, compare: compareView, valuation: valuationView, sources: sourcesView };
-const SECTION_TITLES = { company: 'Overview', research: 'Research Map', compare: 'Market vs Assets', valuation: 'P/E & Dividends', sources: 'Sources' };
+const VIEWS = {
+  home: homeView,
+  search: searchView,
+  company: companyView,
+  news: newsView,
+  documents: documentsView,
+  financials: financialsView,
+  compare: compareView,
+  valuation: valuationView,
+  research: researchView,
+};
+const SECTION_TITLES = {
+  company: 'Overview',
+  news: 'News & events',
+  documents: 'Reports & filings',
+  financials: 'Financial statements',
+  compare: 'Market vs assets',
+  valuation: 'P/E & dividends',
+  research: 'Research checklist',
+};
 
 function viewContent() {
   const { view } = state.route;
@@ -213,10 +261,6 @@ function updateChrome() {
   }
   const homeLabel = document.querySelector('[data-nav="home"] .nav-label');
   if (homeLabel) homeLabel.textContent = symbol && state.company.status === 'ready' ? symbol : 'Home';
-  const askBtn = byId('topAsk');
-  if (askBtn) askBtn.hidden = state.company.status !== 'ready';
-  const railAsk = byId('railAsk');
-  if (railAsk) railAsk.hidden = state.company.status !== 'ready';
   const name = state.company.data?.company?.name;
   document.title = state.company.status === 'ready' && state.route.symbol
     ? `${state.company.symbol} · ${SECTION_TITLES[state.route.view] || ''} — Aperture`
@@ -286,7 +330,7 @@ async function mountPrice(token) {
     ariaLabel: `${symbol} price history, ${range}. Use arrow keys to move through time.`,
     onSelect: (i, row) => {
       state.selection.price = row.t;
-      setHtml(byId('priceContext'), priceContext(row, summary.first, range));
+      setHtml(byId('priceContext'), priceContext(row, summary.first, range, state.company.data.filings));
     },
   });
   charts.add(chart);
@@ -335,7 +379,7 @@ async function mountCompare(token) {
     ariaLabel: `${symbol} market capitalization versus total assets, ${range}${indexed ? ', indexed to 100' : ''}.`,
     onSelect: (i, row) => {
       state.selection.compare = row.t;
-      setHtml(byId('compareContext'), compareContext(byT.get(row.t) || row));
+      setHtml(byId('compareContext'), compareContext(byT.get(row.t) || row, data.filings));
     },
   });
   charts.add(chart);
@@ -384,18 +428,6 @@ async function mountValuation(token) {
 
 /* --------------------------------------------------------------- actions */
 
-function askWithPrompt(key, date) {
-  if (state.company.status !== 'ready') {
-    showToast('Open a company first to ask Aperture.');
-    return;
-  }
-  const prompt = buildPrompt(key, { symbol: state.company.symbol, range: state.range, date });
-  if (!prompt) return;
-  const meta = [state.range, date ? formatDate(date) : null].filter(Boolean).join(' · ');
-  const payload = prompt.selectedDate ? { ...prompt, selectedDate: String(prompt.selectedDate).slice(0, 10) } : prompt;
-  assistant.ask(payload, meta);
-}
-
 const actions = {
   'set-range': (el) => {
     const range = el.dataset.range;
@@ -412,8 +444,20 @@ const actions = {
     state.compareMode = mode;
     render();
   },
-  ask: (el) => askWithPrompt(el.dataset.prompt, el.dataset.date),
-  'open-assistant': () => (state.company.status === 'ready' ? assistant.open() : showToast('Open a company first to ask Aperture.')),
+  'news-filter': (el) => {
+    state.newsFilter = el.dataset.filter || 'all';
+    render();
+  },
+  'fin-period': (el) => {
+    state.finPeriod = el.dataset.period === 'quarterly' ? 'quarterly' : 'annual';
+    render();
+  },
+  'checklist-reset': () => {
+    state.checklist = {};
+    writeJSON(`checklist:${state.company.symbol}`, {});
+    render();
+    showToast('Checklist reset.');
+  },
   'retry-company': () => state.route.symbol && loadCompany(state.route.symbol),
   'retry-history': () => render(),
   'retry-search': () => runSearch(state.route.query || state.search.query),
@@ -423,7 +467,7 @@ const actions = {
     checkHealth();
   },
   'filings-filter': (el) => {
-    state.filings = { filter: el.dataset.filter, limit: 10 };
+    state.filings = { ...state.filings, filter: el.dataset.filter, limit: 15 };
     render();
   },
   'filings-more': () => {
@@ -453,6 +497,31 @@ function onClick(e) {
   handler(el);
 }
 
+function onChange(e) {
+  const el = e.target.closest('[data-change="checklist"]');
+  if (!el || state.company.status !== 'ready') return;
+  state.checklist = { ...state.checklist, [el.dataset.key]: el.checked };
+  writeJSON(`checklist:${state.company.symbol}`, state.checklist);
+  render();
+  screen.querySelector(`[data-change="checklist"][data-key="${CSS.escape(el.dataset.key)}"]`)?.focus();
+}
+
+let inputTimer;
+function onInput(e) {
+  const el = e.target.closest('[data-input="filing-query"]');
+  if (!el) return;
+  clearTimeout(inputTimer);
+  inputTimer = setTimeout(() => {
+    state.filings = { ...state.filings, query: el.value, limit: 15 };
+    render();
+    const next = byId('filingQuery');
+    if (next) {
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
+  }, 160);
+}
+
 function onSubmit(e) {
   const form = e.target.closest('[data-form="search"]');
   if (!form) return;
@@ -468,13 +537,6 @@ function onSubmit(e) {
 
 /* ------------------------------------------------------------------ boot */
 
-const assistant = createAssistant({
-  root: byId('assistantRoot'),
-  api: { ask: (payload, opts) => api.ask(payload, opts) },
-  getContext: () => ({ symbol: state.company.status === 'ready' ? state.company.symbol : null, range: state.range }),
-  getDevice: () => state.device,
-});
-
 async function boot() {
   if (DEMO) {
     const { createMockApi } = await import('./mock-api.js');
@@ -486,12 +548,13 @@ async function boot() {
 
   state.device = watchDevice((profile) => {
     state.device = profile;
-    assistant.relayout();
     render();
   });
 
   document.addEventListener('click', onClick);
   document.addEventListener('submit', onSubmit);
+  document.addEventListener('change', onChange);
+  document.addEventListener('input', onInput);
   window.addEventListener('hashchange', () => onRouteChange());
   window.addEventListener('online', checkHealth);
   setInterval(() => document.visibilityState === 'visible' && checkHealth(), HEALTH_INTERVAL_MS);

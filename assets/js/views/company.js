@@ -1,7 +1,9 @@
 import { html } from '../dom.js';
+import { sortByFilingDate } from '../filings.js';
 import { compactCurrency, compactNumber, currency, formatDate, fractionPercent, multiple } from '../format.js';
 import { icon } from '../icons.js';
 import { companyHeader, companyTabs, metric, rangeControl } from './common.js';
+import { filingRow, keyDocuments, nearbyFilings } from './filing-ui.js';
 
 function priceCard(d, state) {
   const interaction = state.device.touch ? 'Press and drag to explore' : 'Hover or use ← → to explore';
@@ -37,34 +39,36 @@ function snapshot(d) {
 
 function actions(d) {
   const items = [
-    ['research', 'Research Map', 'Eight standard areas of equity research', `#/c/${d.symbol}/research`],
-    ['compare', 'Market cap vs assets', 'How valuation tracks the balance sheet', `#/c/${d.symbol}/compare`],
-    ['valuation', 'P/E & dividends', 'Historical valuation and distributions', `#/c/${d.symbol}/valuation`],
+    ['sources', 'Reports & filings', 'Quarterly and annual reports, earnings releases', 'documents'],
+    ['layers', 'Financial statements', 'Multi-year income, balance sheet and ratios', 'financials'],
+    ['calendar', 'News & events', 'Company announcements and media coverage', 'news'],
+    ['valuation', 'P/E & dividends', 'Historical valuation and distributions', 'valuation'],
+    ['compare', 'Market cap vs assets', 'How valuation tracks the balance sheet', 'compare'],
+    ['research', 'Research checklist', 'Work through the standard areas of analysis', 'research'],
   ];
   return html`<section class="action-list" aria-label="Research paths">
     ${items.map(
-      ([ic, title, sub, href]) => html`<a class="list-item card-soft" href="${href}">
+      ([ic, title, sub, view]) => html`<a class="list-item card-soft" href="#/c/${d.symbol}/${view}">
         <span class="list-icon">${icon(ic, { size: 20 })}</span>
         <span class="list-item-text"><span class="list-item-title">${title}</span><span class="list-item-sub">${sub}</span></span>
         ${icon('chevron', { size: 18 })}
       </a>`,
     )}
-    <button type="button" class="list-item card-soft ask-item" data-action="ask" data-prompt="summary">
-      <span class="list-icon gold">${icon('sparkle', { size: 20 })}</span>
-      <span class="list-item-text"><span class="list-item-title">Ask Aperture</span><span class="list-item-sub">Summarize the latest financial and valuation context</span></span>
-      ${icon('chevron', { size: 18 })}
-    </button>
   </section>`;
 }
 
-function latestFilings(d) {
-  const filings = (d.filings || []).slice(0, 5);
-  if (!filings.length) return '';
-  return html`<section class="card side-panel" aria-labelledby="latestFilingsTitle">
-    <div class="card-head"><div><p class="eyebrow">Latest filings</p><h2 class="card-title" id="latestFilingsTitle">From SEC EDGAR</h2></div><a class="text-link" href="#/c/${d.symbol}/sources">All</a></div>
-    <ul class="compact-list" role="list">
-      ${filings.map((f) => html`<li><span class="form-pill">${f.form}</span><span class="compact-list-text">${f.description || f.primaryDocument || 'SEC filing'}</span><span class="muted small nowrap">${formatDate(f.filingDate)}</span></li>`)}
-    </ul>
+function latestNews(d, limit) {
+  const events = sortByFilingDate(d.filings).filter((f) => /^(8-K|6-K|10-K|10-Q|20-F|40-F)/i.test(String(f.form))).slice(0, limit);
+  return html`<section class="card side-panel" aria-labelledby="latestNewsTitle">
+    <div class="card-head"><div><p class="eyebrow">Latest announcements</p><h2 class="card-title" id="latestNewsTitle">News & events</h2></div><a class="text-link" href="#/c/${d.symbol}/news">All</a></div>
+    ${events.length ? html`<ol class="event-list compact" role="list">${events.map((f) => filingRow(f))}</ol>` : html`<p class="muted small">No recent company announcements.</p>`}
+  </section>`;
+}
+
+function keyDocs(d) {
+  return html`<section class="card side-panel" aria-labelledby="keyDocsTitle">
+    <div class="card-head"><div><p class="eyebrow">Primary sources</p><h2 class="card-title" id="keyDocsTitle">Key documents</h2></div><a class="text-link" href="#/c/${d.symbol}/documents">All reports</a></div>
+    ${keyDocuments(d.filings)}
   </section>`;
 }
 
@@ -74,18 +78,20 @@ const notice = html`<p class="notice">Calculated metrics combine reported SEC fa
  * Three deliberately different compositions:
  *  mobile  – single column, chart first, metrics then research paths
  *  tablet  – chart workspace with a sticky metrics/actions column
- *  desktop – wide chart workspace, sticky side column with metrics, actions and filings
+ *  desktop – wide chart workspace and announcements, sticky metrics + key documents column
  */
 export function companyView(state) {
   const d = state.company.data;
   const device = state.device.device;
-  const head = html`${companyHeader(d)}${device === 'mobile' ? '' : companyTabs(d.symbol, 'company')}`;
+  const head = html`${companyHeader(d)}${companyTabs(d.symbol, 'company')}`;
 
   if (device === 'mobile') {
     return html`${head}
       <div class="layout layout-mobile">
         ${priceCard(d, state)}
         ${snapshot(d)}
+        ${keyDocs(d)}
+        ${latestNews(d, 4)}
         ${actions(d)}
         ${notice}
       </div>`;
@@ -93,14 +99,14 @@ export function companyView(state) {
   if (device === 'tablet') {
     return html`${head}
       <div class="layout layout-split">
-        <div class="layout-main">${priceCard(d, state)}${actions(d)}</div>
-        <aside class="layout-side">${snapshot(d)}${notice}</aside>
+        <div class="layout-main">${priceCard(d, state)}${latestNews(d, 5)}${actions(d)}</div>
+        <aside class="layout-side">${snapshot(d)}${keyDocs(d)}${notice}</aside>
       </div>`;
   }
   return html`${head}
     <div class="layout layout-split layout-desktop">
-      <div class="layout-main">${priceCard(d, state)}<div class="action-grid">${actions(d)}</div>${notice}</div>
-      <aside class="layout-side">${snapshot(d)}${latestFilings(d)}</aside>
+      <div class="layout-main">${priceCard(d, state)}<div class="action-grid">${actions(d)}</div>${latestNews(d, 6)}${notice}</div>
+      <aside class="layout-side">${snapshot(d)}${keyDocs(d)}</aside>
     </div>`;
 }
 
@@ -113,7 +119,7 @@ export function priceStats(summary, range) {
     <div class="stat"><span class="stat-label">Start</span><span class="stat-value">${currency(summary.first.close)}</span></div>`;
 }
 
-export function priceContext(row, first, range) {
+export function priceContext(row, first, range, filings) {
   const change = first && first.close ? (row.close / first.close - 1) * 100 : null;
   return html`<div class="context">
     <div class="context-grid">
@@ -121,9 +127,6 @@ export function priceContext(row, first, range) {
       <div class="mini"><span class="mini-label">Close</span><span class="mini-value">${currency(row.close)}</span></div>
       <div class="mini"><span class="mini-label">Since ${range} start</span><span class="mini-value tone-${change > 0 ? 'up' : change < 0 ? 'down' : 'flat'}">${change == null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(2)}%`}</span></div>
     </div>
-    <div class="button-row">
-      <button type="button" class="btn btn-outline-gold" data-action="ask" data-prompt="date" data-date="${row.date}">${icon('sparkle', { size: 16 })} What happened here?</button>
-      <button type="button" class="btn" data-action="ask" data-prompt="period">Analyze ${range}</button>
-    </div>
+    ${nearbyFilings(filings, row.date, 10)}
   </div>`;
 }

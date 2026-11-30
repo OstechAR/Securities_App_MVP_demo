@@ -3,9 +3,10 @@ import { icon } from '../icons.js';
 import { quickPicks, searchForm } from './common.js';
 
 const FEATURES = [
-  ['compare', 'Market history', 'Scrub through price history from intraday to all-time and ask what happened at any point.'],
-  ['layers', 'Fundamentals in context', 'Line up market capitalization against reported total assets and annual P/E.'],
-  ['sources', 'Evidence first', 'Every figure links back to SEC filings and the market data provider.'],
+  ['compare', 'Market history', 'Scrub through price history from intraday to all-time and see what the company filed around any date.'],
+  ['sources', 'Reports by quarter', 'Every 10-Q, 10-K and earnings release arranged by fiscal quarter, one click from the original document.'],
+  ['layers', 'Financial statements', 'Multi-year income statement, balance sheet and ratios from SEC XBRL data.'],
+  ['calendar', 'News & events', 'Material announcements from 8-K filings, labelled by type, with links to media coverage.'],
 ];
 
 export function homeView(state) {
@@ -14,7 +15,7 @@ export function homeView(state) {
     <section class="hero card">
       <p class="eyebrow">Securities research · prototype</p>
       <h1 class="hero-title" tabindex="-1">Research. Understand.<br />Decide for yourself.</h1>
-      <p class="hero-sub">Search a U.S. public company by ticker or name. Aperture organizes market data, SEC filings, financial history, valuation context, dividends and AI-assisted evidence review.</p>
+      <p class="hero-sub">Search a U.S. public company by ticker or name. Aperture organizes market data, SEC filings, financial statements, valuation context, dividends and company news, with every figure linked to its source.</p>
       ${searchForm({ id: 'heroSearch', placeholder: 'NVIDIA or NVDA', autofocus: state.focusSearch })}
       <div class="hero-picks"><span class="muted small">Try</span>${quickPicks(state.quickPicks)}</div>
     </section>

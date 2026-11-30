@@ -5,10 +5,12 @@
  *   #/                         home
  *   #/search?q=nvidia          search results
  *   #/c/NVDA                   company overview
- *   #/c/NVDA/<section>         research | compare | valuation | sources
+ *   #/c/NVDA/<section>         news | documents | financials | compare | valuation | research
  *   #/<section>                section without a company (empty state)
  */
-export const SECTIONS = Object.freeze(['research', 'compare', 'valuation', 'sources']);
+export const SECTIONS = Object.freeze(['news', 'documents', 'financials', 'compare', 'valuation', 'research']);
+/** Old links keep working. */
+const ALIASES = { sources: 'documents' };
 const SYMBOL_RE = /^[A-Z0-9.\-^=]{1,15}$/;
 
 export function normalizeSymbol(value) {
@@ -33,10 +35,12 @@ export function parseHash(hash) {
   if (parts[0] === 'c') {
     const symbol = normalizeSymbol(parts[1]);
     if (!symbol) return { view: 'home' };
-    const section = SECTIONS.includes(parts[2]) ? parts[2] : 'company';
+    const name = ALIASES[parts[2]] || parts[2];
+    const section = SECTIONS.includes(name) ? name : 'company';
     return { view: section, symbol };
   }
-  if (SECTIONS.includes(parts[0])) return { view: parts[0] };
+  const top = ALIASES[parts[0]] || parts[0];
+  if (SECTIONS.includes(top)) return { view: top };
   return { view: 'home' };
 }
 

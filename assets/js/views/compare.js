@@ -2,6 +2,7 @@ import { html } from '../dom.js';
 import { compactCurrency, formatDate, multiple, percent } from '../format.js';
 import { icon } from '../icons.js';
 import { companyHeader, companyTabs, legend, rangeControl } from './common.js';
+import { nearbyFilings } from './filing-ui.js';
 
 export const COMPARE_COLORS = { marketCap: '#e3c58e', assets: '#8fb0d4' };
 
@@ -32,21 +33,21 @@ export function compareView(state) {
     <div class="card-head"><div><p class="eyebrow">Selected period · ${state.range}</p><h2 class="card-title" id="trendTitle">Trend analysis</h2></div></div>
     <div id="trendPanel" aria-live="polite"><div class="state-block"><span class="spinner" aria-hidden="true"></span>Loading range data…</div></div>
     <div class="button-row">
-      <button type="button" class="btn btn-outline-gold" data-action="ask" data-prompt="compare-period">${icon('sparkle', { size: 16 })} Analyze this period</button>
+      <a class="btn btn-outline-gold" href="#/c/${d.symbol}/financials">${icon('layers', { size: 16 })} Balance sheet detail</a>
       <a class="btn" href="#/c/${d.symbol}/valuation">P/E & dividends</a>
     </div>
   </section>`;
 
   const method = html`<p class="notice">For 1D, 1W and 1M, assets are held at the latest reported balance-sheet value while market cap moves with price. For longer ranges, each reported balance sheet is paired with the closest market price (within 10 days) and the shares outstanding reported on or before that date. Co-movement does not establish causation.</p>`;
 
-  const head = html`${companyHeader(d, { compact: true })}${device === 'mobile' ? '' : companyTabs(d.symbol, 'compare')}`;
+  const head = html`${companyHeader(d, { compact: true })}${companyTabs(d.symbol, 'compare')}`;
   if (device === 'desktop') {
     return html`${head}<div class="layout layout-split layout-desktop"><div class="layout-main">${chartCard}${method}</div><aside class="layout-side">${trendCard}</aside></div>`;
   }
   return html`${head}<div class="layout layout-stack">${chartCard}${trendCard}${method}</div>`;
 }
 
-export function compareContext(row) {
+export function compareContext(row, filings) {
   const ratio = row.assets ? row.marketCap / row.assets : null;
   return html`<div class="context">
     <div class="context-grid four">
@@ -55,9 +56,7 @@ export function compareContext(row) {
       <div class="mini"><span class="mini-label">Total assets</span><span class="mini-value">${compactCurrency(row.assets)}</span></div>
       <div class="mini"><span class="mini-label">Market / assets</span><span class="mini-value">${multiple(ratio)}</span></div>
     </div>
-    <div class="button-row">
-      <button type="button" class="btn btn-outline-gold" data-action="ask" data-prompt="compare-date" data-date="${row.date}">${icon('sparkle', { size: 16 })} Ask about this date</button>
-    </div>
+    ${nearbyFilings(filings, row.date, 45)}
   </div>`;
 }
 

@@ -1,11 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { escapeHtml, html, raw, safeUrl } from '../assets/js/dom.js';
-import { renderMarkdown } from '../assets/js/components/markdown.js';
 import { buildHash, normalizeSymbol, parseHash } from '../assets/js/router.js';
 import { classifyWidth, isLayoutChange } from '../assets/js/device.js';
-import { filingCategory } from '../assets/js/views/sources.js';
-import { buildPrompt } from '../assets/js/prompts.js';
 
 test('html escapes interpolations but not nested templates or raw()', () => {
   const name = `<img src=x onerror="alert(1)">`;
@@ -22,16 +19,6 @@ test('safeUrl only allows http(s)', () => {
   assert.equal(safeUrl(''), null);
 });
 
-test('renderMarkdown is safe and supports the common subset', () => {
-  const out = renderMarkdown('### Title\n**bold** <script>x</script>\n\n- one\n- two\n\n1. a\n2. b\n\n> quote');
-  assert.ok(out.includes('<h4>Title</h4>') || out.includes('<h3>Title</h3>'));
-  assert.ok(out.includes('<strong>bold</strong> &lt;script&gt;x&lt;/script&gt;'));
-  assert.ok(out.includes('<ul><li>one</li><li>two</li></ul>'));
-  assert.ok(out.includes('<ol><li>a</li><li>b</li></ol>'));
-  assert.ok(out.includes('<blockquote>quote</blockquote>'));
-  assert.ok(!out.includes('<script>'));
-});
-
 test('router round-trips routes and rejects bad symbols', () => {
   assert.deepEqual(parseHash(''), { view: 'home' });
   assert.deepEqual(parseHash('#/c/nvda'), { view: 'company', symbol: 'NVDA' });
@@ -40,7 +27,9 @@ test('router round-trips routes and rejects bad symbols', () => {
   assert.deepEqual(parseHash('#/search?q=coca%20cola'), { view: 'search', query: 'coca cola' });
   assert.deepEqual(parseHash('#/c/<script>'), { view: 'home' });
   assert.deepEqual(parseHash('#/valuation'), { view: 'valuation' });
-  assert.equal(buildHash({ view: 'sources', symbol: 'KO' }), '#/c/KO/sources');
+  assert.equal(buildHash({ view: 'documents', symbol: 'KO' }), '#/c/KO/documents');
+  assert.deepEqual(parseHash('#/c/KO/sources'), { view: 'documents', symbol: 'KO' }); // legacy link
+  assert.deepEqual(parseHash('#/c/KO/news'), { view: 'news', symbol: 'KO' });
   assert.equal(buildHash({ view: 'company', symbol: 'KO' }), '#/c/KO');
   assert.equal(buildHash({ view: 'search', query: 'a&b' }), '#/search?q=a%26b');
   assert.equal(normalizeSymbol(" o'neil "), null);
@@ -58,12 +47,3 @@ test('device classes match the documented breakpoints', () => {
   assert.equal(isLayoutChange(base, { ...base, device: 'desktop' }), true);
 });
 
-test('filing categories and prompts', () => {
-  assert.equal(filingCategory('10-K/A'), 'annual');
-  assert.equal(filingCategory('10-Q'), 'quarterly');
-  assert.equal(filingCategory('8-K'), 'current');
-  assert.equal(filingCategory('DEF 14A'), 'other');
-  assert.equal(buildPrompt('date', { symbol: 'X', range: '1Y', date: '2024-01-01' }).selectedDate, '2024-01-01');
-  assert.match(buildPrompt('period', { symbol: 'X', range: '5Y' }).question, /5Y .* X/);
-  assert.equal(buildPrompt('nope', {}), null);
-});

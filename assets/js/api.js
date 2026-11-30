@@ -1,4 +1,4 @@
-import { AI_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from './config.js';
+import { REQUEST_TIMEOUT_MS } from './config.js';
 
 export class ApiError extends Error {
   constructor(message, status = 0) {
@@ -66,6 +66,7 @@ export function createApi({ base, fetchImpl = globalThis.fetch.bind(globalThis) 
     search: (query, opts) => request(`/api/search?q=${q(query)}`, opts),
     company: (symbol, opts) => request(`/api/company?symbol=${q(symbol)}`, opts),
     history: (symbol, range, opts) => request(`/api/market-history?symbol=${q(symbol)}&range=${q(range)}`, opts),
-    ask: (payload, opts) => request('/api/ai', { method: 'POST', body: payload, timeoutMs: AI_TIMEOUT_MS, ...opts }),
+    /** Optional endpoint; only called when /api/health reports `news: true`. */
+    news: (symbol, opts) => request(`/api/news?symbol=${q(symbol)}`, opts),
   };
 }

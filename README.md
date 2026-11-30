@@ -1,6 +1,6 @@
 # Aperture by Oakridge Partners
 
-Aperture is a securities research web app. You search a U.S. public company and get its market history, SEC filings, valuation context, dividends and AI-assisted evidence review. It is a static site with no build step, served by GitHub Pages at `aperture.oakridgepartners.ca` (see `CNAME`). Data comes from the Aperture API, a Cloudflare Worker.
+Aperture is a securities research web app. You search a U.S. public company and get its market history, news and SEC announcements, quarterly and annual reports, financial statements, valuation context and dividends. Every figure links to its source. It is a static site with no build step, served by GitHub Pages at `aperture.oakridgepartners.ca` (see `CNAME`). Data comes from the Aperture API, a Cloudflare Worker.
 
 ## Run locally
 
@@ -22,11 +22,11 @@ npm run check        # ESLint + unit tests (also run in CI)
 
 The app deliberately behaves differently on each device class. `assets/js/device.js` classifies the viewport and sets `<html data-device>`. The breakpoints live in `assets/js/config.js`, and the inline bootstrap in `index.html` mirrors them.
 
-| Device  | Width        | Navigation          | Company workspace                                   | Assistant                 |
+| Device  | Width        | Navigation          | Company workspace                                   | Other differences         |
 |---------|--------------|---------------------|-----------------------------------------------------|---------------------------|
-| mobile  | < 768px      | Bottom tab bar      | Single column; chart → metrics → research paths     | Modal bottom sheet, swipe to close |
-| tablet  | 768–1199px   | Floating pill bar   | Chart workspace + sticky metrics column             | Modal wide sheet          |
-| desktop | ≥ 1200px     | Left rail           | Wide chart + sticky metrics and latest-filings column | Docked panel (non-modal; the workspace reflows) |
+| mobile  | < 768px      | Bottom tab bar (5 sections) + scrollable section tabs | Single column; chart → metrics → key documents → announcements | Reports grid as per-year lists; latest 3 periods in financial tables |
+| tablet  | 768–1199px   | Floating pill bar   | Chart workspace + sticky metrics/documents column   | Two-column link and source grids |
+| desktop | ≥ 1200px     | Left rail with every section | Wide chart + announcements, sticky metrics and key documents | Full fiscal-quarter table, sticky side panels |
 
 The app re-renders when the device class, orientation or primary input (touch / pointer) changes. Charts redraw at their real pixel size whenever the container resizes.
 
@@ -42,9 +42,12 @@ assets/js/
   mock-api.js              Offline demo data (?demo)
   router.js                Hash routes: #/c/NVDA/compare etc.
   series.js                Pure data alignment (market cap vs assets, P/E, dividends)
+  filings.js               8-K item labels, filing categories, fiscal-quarter mapping
+  financials.js            Multi-period statements and derived ratios from XBRL facts
+  links.js                 Outbound news / SEC research links
   format.js                Number/date formatting
   dom.js                   Auto-escaping html`` templates, URL sanitizing
-  components/              chart, assistant, typeahead, markdown, toast
+  components/              chart, typeahead, toast
   views/                   One module per screen
 tests/                     node:test unit tests
 ```
@@ -53,10 +56,12 @@ tests/                     node:test unit tests
 
 | Endpoint | Used for |
 |---|---|
-| `GET /api/health` | Status pill (`priceProvider`, `ai`) |
+| `GET /api/health` | Status pill (`priceProvider`); `news: true` enables the headlines feed |
 | `GET /api/search?q=` | Typeahead and search results (`results[].symbol/name`) |
 | `GET /api/company?symbol=` | Company, quote, analytics, XBRL financials, filings, sources |
 | `GET /api/market-history?symbol=&range=` | `history[].date|datetime, close` for `1D 1W 1M 1Y 5Y 10Y ALL` |
-| `POST /api/ai` | `{symbol, question, selectedDate, selectedRange, context}` → `{answer}` |
+| `GET /api/news?symbol=` | Optional. `{articles: [{title, url, source, publishedAt, summary?}]}`; only called when health reports `news: true` |
+
+Filings are read from `company.filings[]` (`form`, `filingDate`, `url`, and when present `reportDate` and `items`). `reportDate` places 10-Q/10-K reports in the fiscal-quarter grid, and `items` (e.g. `"2.02,9.01"`) labels 8-K announcements. `company.fiscalYearEnd` (`"MMDD"`) and `company.cik` are used when present.
 
 Aperture is a research tool. Nothing in it is investment advice.
