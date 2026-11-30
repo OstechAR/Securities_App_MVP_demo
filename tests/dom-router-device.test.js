@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { escapeHtml, html, raw, safeUrl } from '../assets/js/dom.js';
 import { buildHash, normalizeSymbol, parseHash } from '../assets/js/router.js';
-import { classifyWidth, isLayoutChange } from '../assets/js/device.js';
+import { classifyWidth, detectDeviceProfile, isLayoutChange } from '../assets/js/device.js';
 
 test('html escapes interpolations but not nested templates or raw()', () => {
   const name = `<img src=x onerror="alert(1)">`;
@@ -33,6 +33,11 @@ test('router round-trips routes and rejects bad symbols', () => {
   assert.equal(buildHash({ view: 'company', symbol: 'KO' }), '#/c/KO');
   assert.equal(buildHash({ view: 'search', query: 'a&b' }), '#/search?q=a%26b');
   assert.equal(normalizeSymbol(" o'neil "), null);
+  assert.deepEqual(parseHash('#/training'), { view: 'training' });
+  assert.deepEqual(parseHash('#/training?symbol=nvda'), { view: 'training', ticket: 'NVDA' });
+  assert.deepEqual(parseHash('#/training?symbol=<x>'), { view: 'training' });
+  assert.equal(buildHash({ view: 'training', ticket: 'KO' }), '#/training?symbol=KO');
+  assert.equal(buildHash({ view: 'training', symbol: 'KO' }), '#/training');
 });
 
 test('device classes match the documented breakpoints', () => {
@@ -45,5 +50,9 @@ test('device classes match the documented breakpoints', () => {
   assert.equal(isLayoutChange(base, { ...base }), false);
   assert.equal(isLayoutChange(base, { ...base, landscape: false }), true);
   assert.equal(isLayoutChange(base, { ...base, device: 'desktop' }), true);
+  // A phone keyboard shrinks the viewport height; orientation must come from the screen.
+  const phone = { innerWidth: 390, innerHeight: 300, matchMedia: () => ({ matches: true }), screen: { orientation: { type: 'portrait-primary' } } };
+  assert.equal(detectDeviceProfile(phone).landscape, false);
+  assert.equal(detectDeviceProfile({ ...phone, screen: undefined }).landscape, true); // fallback only
 });
 

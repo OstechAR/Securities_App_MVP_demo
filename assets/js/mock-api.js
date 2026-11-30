@@ -9,6 +9,7 @@ const COMPANIES = [
   { symbol: 'NVDA', name: 'NVIDIA Corp (demo data)', price: 131.8, shares: 24.5e9, assets: 111e9, income: 72e9, div: 0.04, sic: 'Semiconductors & Related Devices', exchange: 'NASDAQ' },
   { symbol: 'AAPL', name: 'Apple Inc. (demo data)', price: 228.4, shares: 15.1e9, assets: 365e9, income: 94e9, div: 1.0, sic: 'Electronic Computers', exchange: 'NASDAQ' },
   { symbol: 'MSFT', name: 'Microsoft Corp (demo data)', price: 421.2, shares: 7.43e9, assets: 512e9, income: 88e9, div: 3.32, sic: 'Services-Prepackaged Software', exchange: 'NASDAQ' },
+  { symbol: 'SPY', name: 'S&P 500 ETF (demo data)', price: 598.2, shares: 1e9, assets: 600e9, income: 30e9, div: 6.9, sic: 'Exchange-traded fund', exchange: 'NYSE Arca' },
   { symbol: 'KO', name: 'Coca-Cola Co (demo data)', price: 63.1, shares: 4.31e9, assets: 100e9, income: 10.6e9, div: 1.94, sic: 'Bottled & Canned Soft Drinks', exchange: 'NYSE' },
 ];
 

@@ -96,6 +96,7 @@ export function companyHeader(d, { compact = false } = {}) {
     <div class="quote">
       <div class="quote-price">${currency(q.close, 2)}</div>
       <div class="quote-change">${changeBadge(q.percentChange)}<span class="muted small">${d.market?.available ? 'Latest quote' : 'Quote unavailable'}</span></div>
+      ${compact ? '' : html`<a class="btn btn-small btn-outline-gold practice-btn" href="#/training?symbol=${d.symbol}">${icon('compare', { size: 14 })} Practice trade</a>`}
     </div>
   </header>`;
 }

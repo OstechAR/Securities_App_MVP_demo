@@ -1,6 +1,6 @@
 # Aperture by Oakridge Partners
 
-Aperture is a securities research web app. You search a U.S. public company and get its market history, news and SEC announcements, quarterly and annual reports, financial statements, valuation context and dividends. Every figure links to its source. It is a static site with no build step, served by GitHub Pages at `aperture.oakridgepartners.ca` (see `CNAME`). Data comes from the Aperture API, a Cloudflare Worker.
+Aperture is a securities research web app. You search a U.S. public company and get its market history, news and SEC announcements, quarterly and annual reports, financial statements, valuation context and dividends. Every figure links to its source. A training zone lets you build practice portfolios with virtual cash at real market prices. It is a static site with no build step, served by GitHub Pages at `aperture.oakridgepartners.ca` (see `CNAME`). Data comes from the Aperture API, a Cloudflare Worker.
 
 ## Run locally
 
@@ -30,6 +30,17 @@ The app deliberately behaves differently on each device class. `assets/js/device
 
 The app re-renders when the device class, orientation or primary input (touch / pointer) changes. Charts redraw at their real pixel size whenever the container resizes.
 
+## Training zone
+
+`#/training` lets a visitor assemble up to three dummy portfolios and see how they would perform on the real market.
+
+- Each portfolio starts a season with $100,000 of virtual cash. Orders fill at the latest price from `/api/market-history` (last 1D bar, falling back to the last close). Fractional shares are allowed; there are no fees and no short selling.
+- Seasons are fixed 14-day windows starting Monday 00:00 UTC, the same for everyone. When a season ends, every portfolio resets and its result is kept under "Past seasons".
+- The season chart replays the trade log against each holding's price history and compares it with SPY when the API can price it.
+- Everything is stored in the visitor's browser (`localStorage`); nothing is sent to a server, so portfolios don't follow a visitor across devices.
+
+The rules live in `assets/js/training.js` (pure and unit-tested); `training-controller.js` handles quotes, storage and the chart.
+
 ## Project layout
 
 ```
@@ -45,6 +56,8 @@ assets/js/
   filings.js               8-K item labels, filing categories, fiscal-quarter mapping
   financials.js            Multi-period statements and derived ratios from XBRL facts
   links.js                 Outbound news / SEC research links
+  training.js              Training-zone rules: seasons, orders, valuation, replay
+  training-controller.js   Training-zone quotes, persistence and chart
   format.js                Number/date formatting
   dom.js                   Auto-escaping html`` templates, URL sanitizing
   components/              chart, typeahead, toast

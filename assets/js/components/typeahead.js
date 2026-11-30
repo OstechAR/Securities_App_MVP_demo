@@ -78,7 +78,7 @@ export function enhanceTypeaheads(root, { search, onPick }) {
         e.preventDefault();
         const pick = items[active];
         close();
-        onPick(pick.symbol);
+        onPick(pick.symbol, pick, wrap);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         close();
@@ -92,7 +92,7 @@ export function enhanceTypeaheads(root, { search, onPick }) {
       e.preventDefault();
       const pick = items[Number(option.dataset.index)];
       close();
-      if (pick) onPick(pick.symbol);
+      if (pick) onPick(pick.symbol, pick, wrap);
     });
 
     input.addEventListener('blur', () => setTimeout(close, 120));

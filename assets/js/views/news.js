@@ -21,7 +21,7 @@ function headlines(state) {
         if (!href) return '';
         return html`<li><a class="headline" href="${href}" target="_blank" rel="noopener noreferrer">
           <span class="headline-title">${a.title}</span>
-          <span class="muted small">${[a.source, a.publishedAt ? formatDate(a.publishedAt) : null].filter(Boolean).join(' · ')}</span>
+          <span class="muted small">${[a.source, a.publishedAt ? formatDate(a.publishedAt, { time: false }) : null].filter(Boolean).join(' · ')}</span>
           ${a.summary ? html`<span class="headline-summary">${a.summary}</span>` : ''}
         </a></li>`;
       })}

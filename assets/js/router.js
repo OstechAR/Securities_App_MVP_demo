@@ -7,6 +7,7 @@
  *   #/c/NVDA                   company overview
  *   #/c/NVDA/<section>         news | documents | financials | compare | valuation | research
  *   #/<section>                section without a company (empty state)
+ *   #/training?symbol=NVDA     training zone (optional ticket symbol)
  */
 export const SECTIONS = Object.freeze(['news', 'documents', 'financials', 'compare', 'valuation', 'research']);
 /** Old links keep working. */
@@ -39,6 +40,10 @@ export function parseHash(hash) {
     const section = SECTIONS.includes(name) ? name : 'company';
     return { view: section, symbol };
   }
+  if (parts[0] === 'training') {
+    const ticket = normalizeSymbol(params.get('symbol'));
+    return ticket ? { view: 'training', ticket } : { view: 'training' };
+  }
   const top = ALIASES[parts[0]] || parts[0];
   if (SECTIONS.includes(top)) return { view: top };
   return { view: 'home' };
@@ -46,6 +51,7 @@ export function parseHash(hash) {
 
 export function buildHash(route) {
   const { view, symbol, query } = route;
+  if (view === 'training') return route.ticket ? `#/training?symbol=${encodeURIComponent(route.ticket)}` : '#/training';
   if (view === 'search') return `#/search?q=${encodeURIComponent(query || '')}`;
   if (symbol && (view === 'company' || SECTIONS.includes(view))) {
     return `#/c/${encodeURIComponent(symbol)}${view === 'company' ? '' : `/${view}`}`;
