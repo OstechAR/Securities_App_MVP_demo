@@ -9,6 +9,7 @@ const COMPANIES = [
   { symbol: 'NVDA', name: 'NVIDIA Corp (demo data)', price: 131.8, shares: 24.5e9, assets: 111e9, income: 72e9, div: 0.04, sic: 'Semiconductors & Related Devices', exchange: 'NASDAQ' },
   { symbol: 'AAPL', name: 'Apple Inc. (demo data)', price: 228.4, shares: 15.1e9, assets: 365e9, income: 94e9, div: 1.0, sic: 'Electronic Computers', exchange: 'NASDAQ' },
   { symbol: 'MSFT', name: 'Microsoft Corp (demo data)', price: 421.2, shares: 7.43e9, assets: 512e9, income: 88e9, div: 3.32, sic: 'Services-Prepackaged Software', exchange: 'NASDAQ' },
+  { symbol: 'SPY', name: 'S&P 500 ETF (demo data)', price: 598.2, shares: 1e9, assets: 600e9, income: 30e9, div: 6.9, sic: 'Exchange-traded fund', exchange: 'NYSE Arca' },
   { symbol: 'KO', name: 'Coca-Cola Co (demo data)', price: 63.1, shares: 4.31e9, assets: 100e9, income: 10.6e9, div: 1.94, sic: 'Bottled & Canned Soft Drinks', exchange: 'NYSE' },
 ];
 
@@ -100,13 +101,34 @@ function company(c) {
   const annualEnds = quarters.filter((q) => q.fp === 'Q4');
   const netIncome = annualEnds.map((q, i) => ({ end: q.date, val: Math.round(c.income * (0.4 + (0.6 * (i + 1)) / annualEnds.length)), form: '10-K', fp: 'FY' }));
   const dividends = quarters.slice(-12).map((q, i) => ({ end: q.date, val: +((c.div / 4) * (0.85 + (0.15 * i) / 12)).toFixed(3), form: '10-Q', fp: q.fp }));
+  const revenue = quarters.map((q, i) => ({ end: q.date, val: Math.round(c.income * 3.2 * growth(i) * (0.95 + rand() * 0.1)) / 4, form: '10-Q', fp: q.fp }));
+  const annualFlow = (ratio, jitter = 0.05) =>
+    annualEnds.map((q, i) => ({ end: q.date, val: Math.round(c.income * ratio * (0.4 + (0.6 * (i + 1)) / annualEnds.length) * (1 - jitter + rand() * jitter * 2)), form: '10-K', fp: 'FY' }));
+  const liabilities = assets.map((a) => ({ ...a, val: Math.round(a.val * (0.42 + rand() * 0.04)) }));
+  const cash = assets.map((a) => ({ ...a, val: Math.round(a.val * (0.12 + rand() * 0.05)) }));
   const marketCap = c.price * c.shares;
   const eps = c.income / c.shares;
-  const forms = ['10-Q', '8-K', '4', '10-K', '8-K', 'DEF 14A', '10-Q', 'S-8', '8-K', 'SC 13G'];
+
+  // Filings: periodic reports with report dates, earnings releases (8-K 2.02) and other events.
+  const filings = [];
+  const fmt = (t) => new Date(t).toISOString().slice(0, 10);
+  quarters.slice(-12).forEach((q) => {
+    const end = Date.parse(q.date);
+    const annual = q.fp === 'Q4';
+    filings.push({ form: '8-K', items: '2.02,9.01', filingDate: fmt(end + (annual ? 26 : 22) * DAY), reportDate: fmt(end + (annual ? 26 : 22) * DAY), description: 'Current report', url: 'https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=8-K' });
+    filings.push({ form: annual ? '10-K' : '10-Q', filingDate: fmt(end + (annual ? 55 : 38) * DAY), reportDate: q.date, description: annual ? 'Annual report' : 'Quarterly report', url: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=${annual ? '10-K' : '10-Q'}` });
+  });
+  const extra = [
+    ['8-K', '5.02', 40], ['4', null, 12], ['8-K', '1.01,9.01', 95], ['SC 13G/A', null, 120], ['DEF 14A', null, 150], ['8-K', '5.07', 175],
+    ['4', null, 60], ['8-K', '7.01,9.01', 210], ['S-8', null, 240], ['8-K', '2.01,9.01', 300], ['4', null, 330], ['8-K', '8.01', 400],
+  ];
+  for (const [form, items, ago] of extra) filings.push({ form, items, filingDate: fmt(NOW - ago * DAY), description: `${form} filing`, url: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&type=${encodeURIComponent(form)}` });
+  const recent = filings.filter((f) => Date.parse(f.filingDate) <= NOW).sort((a, b) => Date.parse(b.filingDate) - Date.parse(a.filingDate));
+
   return {
     symbol: c.symbol,
     demo: true,
-    company: { name: c.name, exchanges: [c.exchange], sicDescription: c.sic, cik: '0000000000' },
+    company: { name: c.name, exchanges: [c.exchange], sicDescription: c.sic, cik: '0000000000', fiscalYearEnd: '1231' },
     market: { available: true, provider: 'Demo data generator', quote: { close: c.price, percentChange: +((rand() - 0.45) * 3).toFixed(2), datetime: new Date(NOW).toISOString() } },
     analytics: {
       marketCap,
@@ -119,14 +141,20 @@ function company(c) {
       marketToAssets: marketCap / c.assets,
       sharesOutstanding: c.shares,
     },
-    financials: { assets: { instants: assets }, sharesOutstanding: { instants: shares }, netIncome: { annual: netIncome }, dividendPerShare: { quarterly: dividends } },
+    financials: {
+      revenue: { quarterly: revenue, annual: annualFlow(3.2) },
+      grossProfit: { annual: annualFlow(1.9) },
+      operatingIncome: { annual: annualFlow(1.25) },
+      netIncome: { annual: netIncome },
+      assets: { instants: assets },
+      liabilities: { instants: liabilities },
+      cash: { instants: cash },
+      operatingCashFlow: { annual: annualFlow(1.3, 0.1) },
+      sharesOutstanding: { instants: shares },
+      dividendPerShare: { quarterly: dividends },
+    },
     sources: { secCompanyFacts: 'https://www.sec.gov/edgar/search/', secSubmissions: 'https://www.sec.gov/edgar/search/', marketProvider: 'https://www.sec.gov/' },
-    filings: forms.map((form, i) => ({
-      form,
-      filingDate: new Date(NOW - (i * 19 + 3) * DAY).toISOString().slice(0, 10),
-      description: `${form} filing (demo)`,
-      url: 'https://www.sec.gov/edgar/search/',
-    })),
+    filings: recent,
   };
 }
 
@@ -134,7 +162,7 @@ export function createMockApi() {
   return {
     async health(opts) {
       await sleep(150, opts?.signal);
-      return { ok: true, priceProvider: 'demo', ai: true, demo: true };
+      return { ok: true, priceProvider: 'demo', news: true, demo: true };
     },
     async search(query, opts) {
       await sleep(250, opts?.signal);
@@ -160,10 +188,17 @@ export function createMockApi() {
       if (years >= 5) rows = rows.filter((_, i) => i % 5 === 0 || i === rows.length - 1);
       return { history: rows };
     },
-    async ask(payload, opts) {
-      await sleep(900, opts?.signal);
+    async news(symbol, opts) {
+      await sleep(400, opts?.signal);
+      const c = find(symbol);
+      const day = (n) => new Date(NOW - n * DAY).toISOString();
       return {
-        answer: `**Demo response** — the live AI endpoint is not used in demo mode.\n\nQuestion received for **${payload.symbol}** (${payload.selectedRange}${payload.selectedDate ? `, ${payload.selectedDate}` : ''}):\n\n> ${payload.question}\n\n### What a live answer covers\n- Evidence drawn from SEC filings and market data supplied by the server\n- Descriptive context only, with no investment recommendations\n- Clear statements when evidence is insufficient`,
+        articles: [
+          ['reports quarterly results ahead of expectations (demo headline)', 'Demo Wire', 3],
+          ['announces new product line at annual conference (demo headline)', 'Demo Business News', 9],
+          ['names new chief financial officer (demo headline)', 'Demo Markets', 40],
+          ['completes acquisition of a smaller competitor (demo headline)', 'Demo Wire', 95],
+        ].map(([t, source, ago]) => ({ title: `${c?.name || symbol} ${t}`, source, publishedAt: day(ago), url: 'https://www.sec.gov/' })),
       };
     },
   };

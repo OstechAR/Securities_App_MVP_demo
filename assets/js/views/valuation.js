@@ -28,7 +28,7 @@ export function valuationView(state) {
     ${div.rows.length ? html`${dividendBars(div.rows)}${dividendTable(div.rows)}` : html`<p class="notice">No standardized dividend-per-share XBRL series was found for this issuer.</p>`}
   </section>`;
 
-  const head = html`${companyHeader(d, { compact: true })}${device === 'mobile' ? '' : companyTabs(d.symbol, 'valuation')}`;
+  const head = html`${companyHeader(d, { compact: true })}${companyTabs(d.symbol, 'valuation')}`;
   const intro = html`<div class="section-head section"><div><p class="eyebrow">Valuation & shareholder returns</p><h2 class="section-title">P/E & Dividends</h2></div></div>`;
   if (device === 'desktop') {
     return html`${head}${intro}${metrics}<div class="layout layout-split-even section"><div class="layout-main">${peCard}</div><div class="layout-side">${divCard}</div></div>`;

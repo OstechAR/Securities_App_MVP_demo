@@ -1,12 +1,33 @@
 import { html } from '../dom.js';
 import { icon } from '../icons.js';
+import { currency, percent } from '../format.js';
+import { formatCountdown, seasonInfo, valuePortfolio } from '../training.js';
 import { quickPicks, searchForm } from './common.js';
+import { activePortfolio } from './training.js';
 
 const FEATURES = [
-  ['compare', 'Market history', 'Scrub through price history from intraday to all-time and ask what happened at any point.'],
-  ['layers', 'Fundamentals in context', 'Line up market capitalization against reported total assets and annual P/E.'],
-  ['sources', 'Evidence first', 'Every figure links back to SEC filings and the market data provider.'],
+  ['compare', 'Market history', 'Scrub through price history from intraday to all-time and see what the company filed around any date.'],
+  ['sources', 'Reports by quarter', 'Every 10-Q, 10-K and earnings release arranged by fiscal quarter, one click from the original document.'],
+  ['layers', 'Financial statements', 'Multi-year income statement, balance sheet and ratios from SEC XBRL data.'],
+  ['calendar', 'News & events', 'Material announcements from 8-K filings, labelled by type, with links to media coverage.'],
 ];
+
+function trainingPromo(state) {
+  if (!state.training?.data) return '';
+  const season = seasonInfo();
+  const p = activePortfolio(state.training);
+  const v = valuePortfolio(p, state.training.prices);
+  const started = p.trades.length > 0;
+  return html`<a class="promo card" href="#/training">
+    <span class="promo-icon">${icon('growth', { size: 24 })}</span>
+    <span class="promo-text">
+      <span class="eyebrow">Training zone · Season ${season.number}</span>
+      <span class="promo-title">${started ? `${p.name}: ${currency(v.total)} (${percent(v.plPct)})` : 'Practise with $100,000 of virtual cash'}</span>
+      <span class="muted small">${started ? 'Check your holdings and place practice orders at real market prices.' : 'Assemble a dummy portfolio and see how it would perform on the real market. No real money.'} Resets in ${formatCountdown(season.msLeft)}.</span>
+    </span>
+    ${icon('chevron', { size: 20 })}
+  </a>`;
+}
 
 export function homeView(state) {
   const recent = state.recent;
@@ -14,10 +35,12 @@ export function homeView(state) {
     <section class="hero card">
       <p class="eyebrow">Securities research · prototype</p>
       <h1 class="hero-title" tabindex="-1">Research. Understand.<br />Decide for yourself.</h1>
-      <p class="hero-sub">Search a U.S. public company by ticker or name. Aperture organizes market data, SEC filings, financial history, valuation context, dividends and AI-assisted evidence review.</p>
+      <p class="hero-sub">Search a U.S. public company by ticker or name. Aperture organizes market data, SEC filings, financial statements, valuation context, dividends and company news, with every figure linked to its source.</p>
       ${searchForm({ id: 'heroSearch', placeholder: 'NVIDIA or NVDA', autofocus: state.focusSearch })}
       <div class="hero-picks"><span class="muted small">Try</span>${quickPicks(state.quickPicks)}</div>
     </section>
+
+    ${trainingPromo(state)}
 
     ${recent.length
       ? html`<section class="section">

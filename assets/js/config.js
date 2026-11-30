@@ -15,7 +15,6 @@ export const INTRADAY_RANGES = Object.freeze(new Set(['1D', '1W']));
 export const BREAKPOINTS = Object.freeze({ tablet: 768, desktop: 1200 });
 
 export const REQUEST_TIMEOUT_MS = 25_000;
-export const AI_TIMEOUT_MS = 60_000;
 export const HEALTH_INTERVAL_MS = 120_000;
 
 /** Max distance when matching a reporting date to a market price. */

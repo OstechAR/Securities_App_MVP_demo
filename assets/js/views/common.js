@@ -96,6 +96,7 @@ export function companyHeader(d, { compact = false } = {}) {
     <div class="quote">
       <div class="quote-price">${currency(q.close, 2)}</div>
       <div class="quote-change">${changeBadge(q.percentChange)}<span class="muted small">${d.market?.available ? 'Latest quote' : 'Quote unavailable'}</span></div>
+      ${compact ? '' : html`<a class="btn btn-small btn-outline-gold practice-btn" href="#/training?symbol=${d.symbol}">${icon('compare', { size: 14 })} Practice trade</a>`}
     </div>
   </header>`;
 }
@@ -103,10 +104,12 @@ export function companyHeader(d, { compact = false } = {}) {
 export function companyTabs(symbol, active) {
   const tabs = [
     ['company', 'Overview', ''],
-    ['research', 'Research Map', '/research'],
-    ['compare', 'Market vs Assets', '/compare'],
-    ['valuation', 'P/E & Dividends', '/valuation'],
-    ['sources', 'Sources', '/sources'],
+    ['news', 'News & events', '/news'],
+    ['documents', 'Reports & filings', '/documents'],
+    ['financials', 'Financials', '/financials'],
+    ['valuation', 'P/E & dividends', '/valuation'],
+    ['compare', 'Market vs assets', '/compare'],
+    ['research', 'Checklist', '/research'],
   ];
   return html`<nav class="company-tabs" aria-label="Company sections">
     ${tabs.map(([key, label, path]) => html`<a href="#/c/${symbol}${path}" class="${key === active ? 'active' : ''}" ${key === active ? html`aria-current="page"` : ''}>${label}</a>`)}

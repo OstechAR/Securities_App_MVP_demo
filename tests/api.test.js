@@ -4,15 +4,17 @@ import { ApiError, createApi } from '../assets/js/api.js';
 
 const json = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
 
-test('api returns parsed JSON and only sends a content type with a body', async () => {
+test('api returns parsed JSON and builds encoded URLs without a content type', async () => {
   const calls = [];
   const api = createApi({ base: 'https://x', fetchImpl: async (url, init) => { calls.push([url, init]); return { ok: true, status: 200, json: async () => ({ results: [] }) }; } });
   await api.search('a b');
-  await api.ask({ question: 'q' });
+  await api.news('BRK.B');
+  await api.history('KO', '1Y');
   assert.equal(calls[0][0], 'https://x/api/search?q=a%20b');
   assert.equal(calls[0][1].headers, undefined);
-  assert.equal(calls[1][1].method, 'POST');
-  assert.equal(calls[1][1].headers['Content-Type'], 'application/json');
+  assert.equal(calls[0][1].method, 'GET');
+  assert.equal(calls[1][0], 'https://x/api/news?symbol=BRK.B');
+  assert.equal(calls[2][0], 'https://x/api/market-history?symbol=KO&range=1Y');
 });
 
 test('api surfaces server error messages', async () => {

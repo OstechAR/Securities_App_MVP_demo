@@ -20,6 +20,17 @@ function mediaMatches(win, query) {
   }
 }
 
+/**
+ * Orientation comes from the physical screen where possible. Comparing
+ * viewport width and height is wrong on phones: the on-screen keyboard
+ * shrinks the viewport height and would flip a portrait phone to "landscape".
+ */
+function isLandscape(win, width, height) {
+  const type = win.screen?.orientation?.type;
+  if (typeof type === 'string') return type.startsWith('landscape');
+  return width > height;
+}
+
 export function detectDeviceProfile(win = window) {
   const width = win.innerWidth;
   const height = win.innerHeight;
@@ -29,7 +40,7 @@ export function detectDeviceProfile(win = window) {
     height,
     touch: mediaMatches(win, '(pointer: coarse)'),
     hover: mediaMatches(win, '(hover: hover)'),
-    landscape: width > height,
+    landscape: isLandscape(win, width, height),
   };
 }
 
