@@ -1,6 +1,6 @@
 import { html } from '../dom.js';
 import { sortByFilingDate } from '../filings.js';
-import { compactCurrency, compactNumber, currency, formatDate, fractionPercent, multiple } from '../format.js';
+import { compactCurrency, compactNumber, currency, formatMarketTime, fractionPercent, multiple } from '../format.js';
 import { icon } from '../icons.js';
 import { companyHeader, companyTabs, metric, rangeControl } from './common.js';
 import { filingRow, keyDocuments, nearbyFilings } from './filing-ui.js';
@@ -123,7 +123,7 @@ export function priceContext(row, first, range, filings) {
   const change = first && first.close ? (row.close / first.close - 1) * 100 : null;
   return html`<div class="context">
     <div class="context-grid">
-      <div class="mini"><span class="mini-label">Market time</span><span class="mini-value">${formatDate(row.date)}</span></div>
+      <div class="mini"><span class="mini-label">Market time</span><span class="mini-value">${formatMarketTime(row.date)}</span></div>
       <div class="mini"><span class="mini-label">Close</span><span class="mini-value">${currency(row.close)}</span></div>
       <div class="mini"><span class="mini-label">Since ${range} start</span><span class="mini-value tone-${change > 0 ? 'up' : change < 0 ? 'down' : 'flat'}">${change == null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(2)}%`}</span></div>
     </div>

@@ -1,6 +1,6 @@
 import { RANGES } from '../config.js';
 import { html } from '../dom.js';
-import { compactCurrency, currency, direction, percent } from '../format.js';
+import { compactCurrency, compactNumber, currency, direction, formatDate, percent } from '../format.js';
 import { icon } from '../icons.js';
 
 export function pageHeader({ eyebrow, title, subtitle, back, aside }) {
@@ -89,16 +89,34 @@ export function companyHeader(d, { compact = false } = {}) {
       <div class="ticker-badge" aria-hidden="true">${d.symbol.slice(0, 4)}</div>
       <div class="company-id-text">
         <p class="eyebrow">${exchange || 'SEC registrant'}${d.demo ? ' · Demo data' : ''}</p>
-        <h1 class="page-title company-name" tabindex="-1">${d.company?.name || d.symbol}</h1>
+        <h1 class="page-title company-name" tabindex="-1">${displayName(d)}</h1>
         <p class="page-subtitle"><span class="mono">${d.symbol}</span>${d.company?.sicDescription ? html` · ${d.company.sicDescription}` : ''}</p>
       </div>
     </div>
     <div class="quote">
-      <div class="quote-price">${currency(q.close, 2)}</div>
-      <div class="quote-change">${changeBadge(q.percentChange)}<span class="muted small">${d.market?.available ? 'Latest quote' : 'Quote unavailable'}</span></div>
+      <div class="quote-price" data-quote-price>${currency(q.close, 2)}</div>
+      <div class="quote-change">${changeBadge(q.percentChange)}<span class="muted small" data-quote-note>${d.market?.available ? (q.datetime ? `As of ${formatDate(q.datetime, { time: false })}` : 'Latest quote') : 'Quote unavailable'}</span></div>
       ${compact ? '' : html`<a class="btn btn-small btn-outline-gold practice-btn" href="#/training?symbol=${d.symbol}">${icon('compare', { size: 14 })} Practice trade</a>`}
     </div>
+    ${compact ? '' : quoteStrip(q)}
   </header>`;
+}
+
+/** The market data provider's name is properly cased; SEC names are upper-case. */
+export function displayName(d) {
+  return d.market?.quote?.name || d.company?.name || d.symbol;
+}
+
+function quoteStrip(q) {
+  const items = [
+    ['Open', currency(q.open)],
+    ['Day high', currency(q.high)],
+    ['Day low', currency(q.low)],
+    ['Prev close', currency(q.previousClose)],
+    ['Volume', compactNumber(q.volume)],
+  ].filter(([, v]) => v !== '—');
+  if (items.length < 2) return '';
+  return html`<dl class="quote-strip">${items.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
 }
 
 export function companyTabs(symbol, active) {

@@ -96,14 +96,15 @@ function company(c) {
   const rand = rng(c.symbol + 'fund');
   const quarters = quarterEnds(16);
   const growth = (i) => 0.45 + (0.55 * (i + 1)) / quarters.length;
-  const assets = quarters.map((q, i) => ({ end: q.date, val: Math.round(c.assets * growth(i) * (0.97 + rand() * 0.06)), form: q.fp === 'Q4' ? '10-K' : '10-Q', fp: q.fp }));
-  const shares = quarters.map((q, i) => ({ end: q.date, val: Math.round(c.shares * (1.06 - 0.06 * (i / quarters.length))), form: '10-Q', fp: q.fp }));
+  const startOf = (end, days) => new Date(Date.parse(end) - (days - 1) * DAY).toISOString().slice(0, 10);
+  const assets = quarters.map((q, i) => ({ start: null, end: q.date, val: Math.round(c.assets * growth(i) * (0.97 + rand() * 0.06)), form: q.fp === 'Q4' ? '10-K' : '10-Q', fp: q.fp }));
+  const shares = quarters.map((q, i) => ({ start: null, end: q.date, val: Math.round(c.shares * (1.06 - 0.06 * (i / quarters.length))), form: '10-Q', fp: q.fp }));
   const annualEnds = quarters.filter((q) => q.fp === 'Q4');
-  const netIncome = annualEnds.map((q, i) => ({ end: q.date, val: Math.round(c.income * (0.4 + (0.6 * (i + 1)) / annualEnds.length)), form: '10-K', fp: 'FY' }));
-  const dividends = quarters.slice(-12).map((q, i) => ({ end: q.date, val: +((c.div / 4) * (0.85 + (0.15 * i) / 12)).toFixed(3), form: '10-Q', fp: q.fp }));
-  const revenue = quarters.map((q, i) => ({ end: q.date, val: Math.round(c.income * 3.2 * growth(i) * (0.95 + rand() * 0.1)) / 4, form: '10-Q', fp: q.fp }));
+  const netIncome = annualEnds.map((q, i) => ({ start: startOf(q.date, 365), end: q.date, val: Math.round(c.income * (0.4 + (0.6 * (i + 1)) / annualEnds.length)), form: '10-K', fp: 'FY' }));
+  const dividends = quarters.slice(-12).map((q, i) => ({ start: startOf(q.date, 91), end: q.date, val: +((c.div / 4) * (0.85 + (0.15 * i) / 12)).toFixed(3), form: '10-Q', fp: q.fp }));
+  const revenue = quarters.map((q, i) => ({ start: startOf(q.date, 91), end: q.date, val: Math.round(c.income * 3.2 * growth(i) * (0.95 + rand() * 0.1)) / 4, form: '10-Q', fp: q.fp }));
   const annualFlow = (ratio, jitter = 0.05) =>
-    annualEnds.map((q, i) => ({ end: q.date, val: Math.round(c.income * ratio * (0.4 + (0.6 * (i + 1)) / annualEnds.length) * (1 - jitter + rand() * jitter * 2)), form: '10-K', fp: 'FY' }));
+    annualEnds.map((q, i) => ({ start: startOf(q.date, 365), end: q.date, val: Math.round(c.income * ratio * (0.4 + (0.6 * (i + 1)) / annualEnds.length) * (1 - jitter + rand() * jitter * 2)), form: '10-K', fp: 'FY' }));
   const liabilities = assets.map((a) => ({ ...a, val: Math.round(a.val * (0.42 + rand() * 0.04)) }));
   const cash = assets.map((a) => ({ ...a, val: Math.round(a.val * (0.12 + rand() * 0.05)) }));
   const marketCap = c.price * c.shares;

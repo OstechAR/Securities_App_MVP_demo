@@ -18,7 +18,7 @@ function cell(slot, quarter) {
       ? html`${href ? html`<a class="period-main" href="${href}" target="_blank" rel="noopener noreferrer">${quarter === 4 ? 'Annual report' : 'Quarterly report'}</a>` : html`<span class="period-main">${report.form}</span>`}
         <span class="muted small">${report.form} · ${formatDate(report.reportDate)}</span>`
       : ''}
-    ${release ? html`<a class="period-sub" href="${release}" target="_blank" rel="noopener noreferrer">Earnings release ${icon('external', { size: 12 })}</a>` : ''}
+    ${release ? html`<a class="period-sub" href="${release}" target="_blank" rel="noopener noreferrer">${slot.release.likelyEarnings ? 'Likely earnings release' : 'Earnings release'} ${icon('external', { size: 12 })}</a>` : ''}
     ${report && filingIndexUrl(report) ? html`<a class="period-sub" href="${filingIndexUrl(report)}" target="_blank" rel="noopener noreferrer">Exhibits & XBRL</a>` : ''}
   </div>`;
 }
@@ -30,6 +30,7 @@ function periodGrid(d, device) {
     return html`<section class="card" aria-labelledby="periodTitle">${title}<p class="notice">Report periods weren't included with the filings returned, so reports can't be arranged by quarter. Use the filing list below.</p></section>`;
   }
   const qLabel = (q) => (q === 4 ? 'Q4 · Annual' : `Q${q}`);
+  const inferred = (d.filings || []).some((f) => f.likelyEarnings);
   if (device === 'mobile') {
     return html`<section class="card" aria-labelledby="periodTitle">${title}
       <div class="fy-list">${years.map((y) => html`<div class="fy-block"><h3 class="fy-title">Fiscal ${y.fy}</h3>
@@ -42,7 +43,7 @@ function periodGrid(d, device) {
       <thead><tr><th scope="col">Fiscal year</th>${[1, 2, 3, 4].map((q) => html`<th scope="col">${qLabel(q)}</th>`)}</tr></thead>
       <tbody>${years.map((y) => html`<tr><th scope="row">FY ${y.fy}</th>${[1, 2, 3, 4].map((q) => html`<td>${cell(y.quarters[q], q)}</td>`)}</tr>`)}</tbody>
     </table></div>
-    <p class="muted small section-foot">Q4 results are reported in the annual report (10-K); there is no separate Q4 10-Q. Earnings releases are 8-K filings (Item 2.02) matched to the quarter they report.</p>
+    <p class="muted small section-foot">Q4 results are reported in the annual report (10-K); there is no separate Q4 10-Q. ${inferred ? 'Earnings releases are inferred: the 8-K filed with, or just before, each report. Open the document to confirm.' : 'Earnings releases are 8-K filings (Item 2.02) matched to the quarter they report.'}</p>
   </section>`;
 }
 
@@ -59,7 +60,7 @@ function filingList(d, state) {
       <label class="visually-hidden" for="filingQuery">Search filings</label>
       <div class="combobox filter-search">${icon('search', { size: 16 })}<input id="filingQuery" type="search" value="${query}" placeholder="Search forms and descriptions" data-input="filing-query" autocomplete="off" /></div>
       <div class="chip-row" role="group" aria-label="Filter filings by type">
-        ${FILING_FILTERS.map(([k, label]) => html`<button type="button" class="chip ${filter === k ? 'active' : ''}" aria-pressed="${filter === k}" data-action="filings-filter" data-filter="${k}" ${counts[k] ? '' : 'disabled'}>${label}<span class="chip-count">${counts[k]}</span></button>`)}
+        ${FILING_FILTERS.filter(([k]) => counts[k] || k === filter).map(([k, label]) => html`<button type="button" class="chip ${filter === k ? 'active' : ''}" aria-pressed="${filter === k}" data-action="filings-filter" data-filter="${k}">${label}<span class="chip-count">${counts[k]}</span></button>`)}
       </div>
     </div>
     ${shown.length

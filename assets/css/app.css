@@ -974,6 +974,33 @@ button:disabled {
   background: rgba(225, 154, 149, 0.12);
   color: var(--down);
 }
+.quote-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  width: 100%;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.quote-strip div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.quote-strip dt {
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.quote-strip dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 .company-header.compact .ticker-badge {
   width: 44px;
   height: 44px;
@@ -1725,6 +1752,13 @@ a.event-title:hover {
   border-radius: 12px;
   background: var(--bg-raised);
   min-width: 0;
+}
+.layout-side .doc {
+  flex-wrap: wrap;
+}
+.layout-side .doc-actions {
+  width: 100%;
+  padding-left: 48px;
 }
 .doc-icon {
   display: inline-grid;

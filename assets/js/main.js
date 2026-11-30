@@ -10,9 +10,10 @@ import { enhanceTypeaheads } from './components/typeahead.js';
 import { API_BASE, DEFAULT_RANGE, HEALTH_INTERVAL_MS, INTRADAY_RANGES, QUICK_PICKS, RANGES, RECENT_LIMIT } from './config.js';
 import { watchDevice } from './device.js';
 import { byId, html, setHtml } from './dom.js';
-import { compactCurrency, formatAxisDate, formatDate } from './format.js';
+import { compactCurrency, formatAxisDate, formatDate, formatMarketTime } from './format.js';
 import { buildHash, navigate, normalizeSymbol, parseHash, SECTIONS } from './router.js';
-import { buildCompareSeries, buildPESeries, compareTrend, indexRows, normalizeHistory, summarizeHistory } from './series.js';
+import { annotateFilings } from './filings.js';
+import { buildCompareSeries, buildPESeries, compareTrend, indexRows, prepareHistory, summarizeHistory } from './series.js';
 import { readArray, readJSON, readObject, writeJSON } from './storage.js';
 import { createTrainingController } from './training-controller.js';
 import { companyLoading, errorBlock, loadingBlock, noCompany } from './views/common.js';
@@ -75,7 +76,7 @@ function getHistory(symbol, range, { fresh = false } = {}) {
   if (hit && !fresh && Date.now() - hit.at < (HISTORY_TTL_MS[range] ?? HISTORY_TTL_DEFAULT_MS)) return hit.promise;
   const promise = api
     .history(symbol, range)
-    .then((d) => normalizeHistory(d.history))
+    .then((d) => prepareHistory(d, range))
     .catch((error) => {
       if (historyCache.get(key)?.promise === promise) historyCache.delete(key); // allow retry
       throw error;
@@ -113,13 +114,14 @@ async function loadCompany(symbol) {
     const data = await api.company(symbol, { signal: controller.signal });
     if (companyController !== controller) return;
     data.symbol = normalizeSymbol(data.symbol) || symbol;
+    data.filings = annotateFilings(data.filings);
     state.company = { symbol, status: 'ready', data, error: null };
     rememberRecent(data);
     getHistory(symbol, state.range).catch(() => {}); // warm the chart
     if (state.newsSupported) loadNews(symbol);
   } catch (error) {
     if (isAbort(error) || companyController !== controller) return;
-    state.company = { symbol, status: 'error', data: null, error: error.message, notFound: error.status === 404 };
+    state.company = { symbol, status: 'error', data: null, error: error.message, notFound: error.status === 404 || /not found/i.test(error.message || '') };
   }
   // The user may have moved on (e.g. started typing on Home); don't repaint under them.
   renderIf(() => showingCompany(symbol));
@@ -183,7 +185,7 @@ async function checkHealth() {
 }
 
 function rememberRecent(data) {
-  const entry = { symbol: data.symbol, name: data.company?.name || data.symbol };
+  const entry = { symbol: data.symbol, name: data.market?.quote?.name || data.company?.name || data.symbol };
   state.recent = [entry, ...state.recent.filter((r) => r.symbol !== entry.symbol)].slice(0, RECENT_LIMIT);
   writeJSON('recent', state.recent);
 }
@@ -400,6 +402,13 @@ async function mountPrice(token) {
   }
   const summary = summarizeHistory(rows);
   setHtml(byId('priceStats'), priceStats(summary, range));
+  // The quote service is sometimes unavailable (provider rate limits); fall back to the chart's last price.
+  if (!(Number(state.company.data.market?.quote?.close) > 0)) {
+    const priceEl = screen.querySelector('[data-quote-price]');
+    const noteEl = screen.querySelector('[data-quote-note]');
+    if (priceEl) priceEl.textContent = `$${summary.last.close.toFixed(2)}`;
+    if (noteEl) noteEl.textContent = `Last price · ${formatMarketTime(summary.last.date)}`;
+  }
   el.innerHTML = '';
   const intraday = INTRADAY_RANGES.has(range);
   const chart = createLineChart(el, {
@@ -409,7 +418,7 @@ async function mountPrice(token) {
     reference: summary.first.close,
     yFormat: axisPrice,
     valueFormat: (v) => (Number.isFinite(v) ? `$${v.toFixed(2)}` : '—'),
-    xFormat: (r) => formatDate(r.date, { time: intraday ? true : 'auto' }),
+    xFormat: (r) => formatMarketTime(r.date, { time: intraday ? true : 'auto' }),
     axisDate: (r, span) => formatAxisDate(r.date, span),
     selectedIndex: selectedIndex(rows, state.selection.price),
     ariaLabel: `${symbol} price history, ${range}. Use arrow keys to move through time.`,
@@ -458,7 +467,7 @@ async function mountCompare(token) {
     reference: indexed ? 100 : undefined,
     yFormat: indexed ? (v) => v.toFixed(0) : (v) => compactCurrency(v, 1),
     valueFormat: indexed ? (v) => (Number.isFinite(v) ? v.toFixed(1) : '—') : (v) => compactCurrency(v),
-    xFormat: (r) => formatDate(r.date, { time: INTRADAY_RANGES.has(range) ? true : 'auto' }),
+    xFormat: (r) => formatMarketTime(r.date, { time: INTRADAY_RANGES.has(range) ? true : 'auto' }),
     axisDate: (r, span) => formatAxisDate(r.date, span),
     selectedIndex: selectedIndex(plotted, state.selection.compare),
     ariaLabel: `${symbol} market capitalization versus total assets, ${range}${indexed ? ', indexed to 100' : ''}.`,

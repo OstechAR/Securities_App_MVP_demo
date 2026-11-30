@@ -25,6 +25,7 @@ export function filingRow(f, { showTag = true } = {}) {
       </div>
       ${doc ? html`<a class="event-title" href="${doc}" target="_blank" rel="noopener noreferrer">${info.title}</a>` : html`<span class="event-title">${info.title}</span>`}
       ${info.extra.length ? html`<p class="muted small">Also: ${info.extra.join(' · ')}</p>` : ''}
+      ${info.inferred ? html`<p class="muted small">Inferred from timing: filed just before the quarterly or annual report. Open the document to confirm.</p>` : ''}
       <div class="event-links">
         ${doc ? externalLink(doc, 'Document') : ''}
         ${index ? externalLink(index, 'All exhibits & XBRL') : ''}
@@ -55,7 +56,7 @@ export function keyDocuments(filings) {
   const docs = [
     ['Latest annual report', latestOf(filings, (f) => filingCategory(f.form) === 'annual')],
     ['Latest quarterly report', latestOf(filings, (f) => filingCategory(f.form) === 'quarterly')],
-    ['Latest earnings release', latestOf(filings, isEarningsRelease)],
+    [filings?.some((f) => f.likelyEarnings) ? 'Latest earnings release (likely)' : 'Latest earnings release', latestOf(filings, isEarningsRelease)],
     ['Latest proxy statement', latestOf(filings, (f) => filingCategory(f.form) === 'proxy')],
   ].filter(([, f]) => f);
   if (!docs.length) return html`<p class="muted small">No periodic reports were returned for this company.</p>`;

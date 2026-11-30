@@ -1,9 +1,11 @@
 /**
  * Builds the multi-period financial statements table from the XBRL metrics
- * the API returns under `financials`. Unknown metrics are still shown (with a
- * readable label) so new API fields appear without code changes.
+ * the API returns under `financials`, using the cleaned series from xbrl.js
+ * (full fiscal years only, discrete quarters, restatements resolved, share
+ * and per-share figures restated for stock splits). Unknown metrics are still
+ * shown with a readable label so new API fields appear without code changes.
  */
-import { isFiniteNumber, toTime } from './format.js';
+import { adjustPerShare, adjustedShares, annualFlows, detectSplits, instantRows, quarterFlows, sharesForPeriod } from './xbrl.js';
 
 const DAY = 86_400_000;
 
@@ -19,6 +21,7 @@ const KNOWN = {
   netIncome: ['Net income', 'income', 'usd'],
   eps: ['EPS (basic)', 'income', 'perShare'],
   epsBasic: ['EPS (basic)', 'income', 'perShare'],
+  dilutedEps: ['EPS (diluted)', 'income', 'perShare'],
   epsDiluted: ['EPS (diluted)', 'income', 'perShare'],
   assets: ['Total assets', 'balance', 'usd'],
   currentAssets: ['Current assets', 'balance', 'usd'],
@@ -26,6 +29,7 @@ const KNOWN = {
   cashAndEquivalents: ['Cash & equivalents', 'balance', 'usd'],
   liabilities: ['Total liabilities', 'balance', 'usd'],
   currentLiabilities: ['Current liabilities', 'balance', 'usd'],
+  debt: ['Debt due within a year', 'balance', 'usd'],
   longTermDebt: ['Long-term debt', 'balance', 'usd'],
   equity: ["Shareholders' equity", 'balance', 'usd'],
   stockholdersEquity: ["Shareholders' equity", 'balance', 'usd'],
@@ -60,44 +64,56 @@ export function metricInfo(key) {
   return { key, label: humanize(key), group: 'other', unit };
 }
 
-function rowsFor(metric, period) {
-  if (!metric || typeof metric !== 'object') return [];
-  const source = period === 'annual' ? metric.annual?.length ? metric.annual : (metric.instants || []).filter((r) => /^(10-K|20-F|40-F)/.test(r?.form || '') || r?.fp === 'FY') : metric.quarterly?.length ? metric.quarterly : metric.instants || [];
-  return source
-    .filter((r) => r?.end && isFiniteNumber(r.val) && Number.isFinite(toTime(r.end)))
-    .map((r) => ({ end: r.end, t: toTime(r.end), val: Number(r.val) }));
-}
-
-/** Pick period columns: the most common reporting dates across metrics. */
-function pickColumns(series, limit) {
-  const all = [];
-  for (const rows of series) for (const r of rows) all.push(r.t);
-  all.sort((a, b) => b - a);
-  const cols = [];
-  for (const t of all) {
-    if (cols.some((c) => Math.abs(c - t) <= 10 * DAY)) continue;
-    cols.push(t);
-    if (cols.length === limit) break;
-  }
-  return cols.sort((a, b) => a - b);
+/** A metric is a balance (instant) when its facts have no start date. */
+function isInstant(metric) {
+  const sample = [...(metric?.instants || []), ...(metric?.annual || []), ...(metric?.quarterly || [])].find((r) => r && r.end);
+  return Boolean(sample) && !sample.start;
 }
 
 /**
- * Returns { columns: [t...], groups: [{ key, title, rows: [{ key, label, unit, values: [v|null], change }] }] }
+ * Returns { columns: [t...], groups: [{ key, title, rows: [{ key, label, unit, values, change }] }], splitAdjusted }
  * values align to columns (oldest → newest); `change` is newest vs previous column, in percent.
  */
 export function buildStatements(financials, { period = 'annual', limit } = {}) {
   const max = limit ?? (period === 'annual' ? 5 : 8);
-  const entries = Object.entries(financials || {}).map(([key, metric]) => [metricInfo(key), rowsFor(metric, period)]);
-  const withData = entries.filter(([, rows]) => rows.length);
-  const columns = pickColumns(withData.map(([, rows]) => rows), max);
+  const fin = financials && typeof financials === 'object' ? financials : {};
+  const splits = detectSplits(fin.sharesOutstanding);
+  const shares = adjustedShares(fin.sharesOutstanding);
+  const flowsOf = period === 'annual' ? annualFlows : quarterFlows;
+
+  const prepared = Object.entries(fin)
+    .filter(([, m]) => m && typeof m === 'object')
+    .map(([key, metric]) => {
+      const info = metricInfo(key);
+      const instant = isInstant(metric);
+      let data = instant ? instantRows(metric) : flowsOf(metric);
+      if (!instant && info.unit === 'perShare') data = adjustPerShare(data, splits);
+      return { info, instant, data };
+    });
+
+  // Columns are fiscal period ends, taken from flow metrics (income, cash flow).
+  const ends = [];
+  for (const m of prepared) if (!m.instant) for (const r of m.data) ends.push(r.t);
+  if (!ends.length) for (const m of prepared) for (const r of m.data) ends.push(r.t);
+  ends.sort((a, b) => b - a);
+  const columns = [];
+  for (const t of ends) {
+    if (columns.some((c) => Math.abs(c - t) <= 20 * DAY)) continue;
+    columns.push(t);
+    if (columns.length === max) break;
+  }
+  columns.sort((a, b) => a - b);
+
   const seen = new Set();
   const rows = [];
-  for (const [info, data] of withData) {
-    if (seen.has(info.label)) continue; // e.g. revenue + revenues
+  let splitAdjusted = false;
+  for (const { info, data } of prepared) {
+    if (seen.has(info.label) || !data.length) continue;
     const values = columns.map((c) => {
+      if (info.key === 'sharesOutstanding') return sharesForPeriod(shares, c)?.value ?? null;
       let best = null;
-      for (const r of data) if (Math.abs(r.t - c) <= 10 * DAY && (!best || r.t >= best.t)) best = r;
+      for (const r of data) if (Math.abs(r.t - c) <= 10 * DAY && (!best || r.filed >= best.filed)) best = r;
+      if (best?.adjusted) splitAdjusted = true;
       return best ? best.val : null;
     });
     if (values.every((v) => v === null)) continue;
@@ -109,10 +125,11 @@ export function buildStatements(financials, { period = 'annual', limit } = {}) {
     const change = n >= 2 && prev !== null && last !== null && prev !== 0 ? ((last - prev) / Math.abs(prev)) * 100 : null;
     rows.push({ ...info, values, change });
   }
+  if (splits.length && rows.some((r) => r.key === 'sharesOutstanding')) splitAdjusted = true;
   const order = Object.keys(KNOWN);
   rows.sort((a, b) => (order.indexOf(a.key) + 1 || 999) - (order.indexOf(b.key) + 1 || 999));
   const groups = GROUPS.map(([key, title]) => ({ key, title, rows: rows.filter((r) => r.group === key) })).filter((g) => g.rows.length);
-  return { columns, groups };
+  return { columns, groups, splitAdjusted };
 }
 
 /** Ratios derived from whichever statement rows exist. Values align to columns. */
@@ -123,9 +140,9 @@ export function derivedRatios(statements) {
   const assets = find('assets');
   const liab = find('liabilities');
   const equity = find('equity', 'stockholdersEquity');
-  const shares = find('sharesOutstanding');
   const op = find('operatingIncome');
   const gp = find('grossProfit');
+  const ocf = find('operatingCashFlow');
   const div = (a, b, scale = 1) => (a && b ? a.values.map((v, i) => (v !== null && b.values[i] ? (v / b.values[i]) * scale : null)) : null);
   const out = [
     ['Gross margin', div(gp, rev, 100), 'percent'],
@@ -134,7 +151,7 @@ export function derivedRatios(statements) {
     ['Return on assets', div(ni, assets, 100), 'percent'],
     ['Return on equity', div(ni, equity, 100), 'percent'],
     ['Liabilities / assets', div(liab, assets, 100), 'percent'],
-    ['Net income per share', div(ni, shares), 'perShare'],
+    ['Cash conversion (operating cash flow ÷ net income)', div(ocf, ni, 100), 'percent'],
   ];
   return out.filter(([, values]) => values && values.some((v) => v !== null && Number.isFinite(v))).map(([label, values, unit]) => ({ label, values, unit }));
 }
