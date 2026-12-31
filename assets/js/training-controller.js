@@ -55,9 +55,11 @@ export function createTrainingController({ state, getHistory, getCompany, render
     const cached = quotes.get(symbol);
     if (!force && cached && Date.now() - cached.at < QUOTE_TTL_MS) return cached;
     let quote = null;
-    for (const range of ['1D', '1W', '1M']) {
+    // The latest daily bar carries the current price, and the season chart needs
+    // the same daily history, so one request serves both.
+    for (const range of ['1M', '1D']) {
       try {
-        const rows = await getHistory(symbol, range, { fresh: force && range === '1D' });
+        const rows = await getHistory(symbol, range, { fresh: force && range === '1M' });
         if (rows.length) {
           const last = rows[rows.length - 1];
           quote = { price: last.close, asOf: last.date };

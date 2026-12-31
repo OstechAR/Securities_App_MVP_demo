@@ -14,7 +14,8 @@ import { compactCurrency, formatAxisDate, formatDate, formatMarketTime } from '.
 import { buildHash, navigate, normalizeSymbol, parseHash, SECTIONS } from './router.js';
 import { annotateFilings } from './filings.js';
 import { buildCompareSeries, buildPESeries, compareTrend, indexRows, prepareHistory, summarizeHistory } from './series.js';
-import { readArray, readJSON, readObject, writeJSON } from './storage.js';
+import { createMarketData } from './market-data.js';
+import { readArray, readJSON, readObject, removeKey, writeJSON } from './storage.js';
 import { createTrainingController } from './training-controller.js';
 import { companyLoading, errorBlock, loadingBlock, noCompany } from './views/common.js';
 import { COMPARE_COLORS, compareContext, compareView, trendPanel } from './views/compare.js';
@@ -55,7 +56,7 @@ const state = {
 };
 
 let api;
-const historyCache = new Map(); // `${symbol}|${range}` -> Promise<rows>
+let marketData;
 const charts = new Set();
 let companyController = null;
 let searchController = null;
@@ -65,32 +66,84 @@ const screen = byId('screen');
 
 /* --------------------------------------------------------------- loading */
 
-/** Intraday ranges go stale quickly; long ranges barely change within a session. */
-const HISTORY_TTL_MS = { '1D': 60_000, '1W': 5 * 60_000 };
-const HISTORY_TTL_DEFAULT_MS = 30 * 60_000;
-const HISTORY_CACHE_MAX = 60;
-
-function getHistory(symbol, range, { fresh = false } = {}) {
-  const key = `${symbol}|${range}`;
-  const hit = historyCache.get(key);
-  if (hit && !fresh && Date.now() - hit.at < (HISTORY_TTL_MS[range] ?? HISTORY_TTL_DEFAULT_MS)) return hit.promise;
-  const promise = api
-    .history(symbol, range)
-    .then((d) => prepareHistory(d, range))
-    .catch((error) => {
-      if (historyCache.get(key)?.promise === promise) historyCache.delete(key); // allow retry
-      throw error;
-    });
-  historyCache.delete(key);
-  historyCache.set(key, { promise, at: Date.now() });
-  if (historyCache.size > HISTORY_CACHE_MAX) historyCache.delete(historyCache.keys().next().value);
-  return promise;
+/**
+ * Price history goes through the market-data service: saved answers, a
+ * request queue and automatic retry when the free data plan's per-minute
+ * limit is reached (see market-data.js).
+ */
+function getHistory(symbol, range, opts) {
+  return marketData.get(symbol, range, opts);
 }
 
-/** Company data for any symbol (reuses the one on screen). */
-async function getCompany(symbol) {
-  if (state.company.status === 'ready' && state.company.symbol === symbol) return state.company.data;
-  return api.company(symbol);
+/** The queue is waiting for the data provider's limit to refill (or has resumed). */
+function onMarketStatus(status) {
+  const waiting = status.state === 'waiting';
+  document.documentElement.toggleAttribute('data-market-waiting', waiting);
+  const seconds = waiting ? Math.max(1, Math.round(status.retryInMs / 1000)) : 0;
+  for (const el of document.querySelectorAll('[data-market-wait]')) {
+    el.textContent = waiting ? `Market data is busy (free plan limit). Retrying automatically in about ${seconds}s…` : 'Loading market history…';
+  }
+  renderHealth();
+}
+
+/** Tell the user once when a chart is drawn from saved prices. */
+let staleNoticeAt = 0;
+function noteIfStale(symbol, range) {
+  const info = marketData.info(symbol, range);
+  if (!info?.stale) return null;
+  if (Date.now() - staleNoticeAt > 60_000) {
+    staleNoticeAt = Date.now();
+    showToast('Market data is busy right now. Showing the most recent saved prices.', { timeout: 5000 });
+  }
+  return info;
+}
+
+/** Recently opened companies are kept briefly so going back costs no data request. */
+const COMPANY_TTL_MS = 5 * 60_000;
+const COMPANY_CACHE_MAX = 8;
+const companyCache = new Map(); // symbol -> { data, at }
+
+function cachedCompany(symbol) {
+  const hit = companyCache.get(symbol);
+  return hit && Date.now() - hit.at < COMPANY_TTL_MS ? hit.data : null;
+}
+
+function rememberCompany(symbol, data) {
+  companyCache.delete(symbol);
+  companyCache.set(symbol, { data, at: Date.now() });
+  if (companyCache.size > COMPANY_CACHE_MAX) companyCache.delete(companyCache.keys().next().value);
+}
+
+const hasQuote = (data) => Number(data?.market?.quote?.close) > 0;
+
+/** Company data for any symbol (reuses recent answers). */
+async function getCompany(symbol, opts) {
+  const hit = cachedCompany(symbol);
+  if (hit) return hit;
+  const data = await api.company(symbol, opts);
+  data.symbol = normalizeSymbol(data.symbol) || symbol;
+  data.filings = annotateFilings(data.filings);
+  // A response without a quote means the price provider was busy; don't keep that one.
+  if (hasQuote(data)) rememberCompany(symbol, data);
+  return data;
+}
+
+/**
+ * The quote was missing (price provider busy). Ask once more after the
+ * per-minute limit has refilled, and update the screen if the user is still there.
+ */
+function retryQuoteLater(symbol) {
+  setTimeout(async () => {
+    if (state.company.symbol !== symbol || state.company.status !== 'ready' || hasQuote(state.company.data)) return;
+    try {
+      const data = await getCompany(symbol);
+      if (state.company.symbol !== symbol || !hasQuote(data)) return;
+      state.company = { symbol, status: 'ready', data, error: null };
+      renderIf(() => showingCompany(symbol));
+    } catch {
+      /* the page already works without the quote */
+    }
+  }, 65_000);
 }
 
 /** Async work finished: repaint only if the screen it affects is showing. */
@@ -111,12 +164,11 @@ async function loadCompany(symbol) {
   state.checklist = readObject(`checklist:${symbol}`);
   render();
   try {
-    const data = await api.company(symbol, { signal: controller.signal });
+    const data = await getCompany(symbol, { signal: controller.signal });
     if (companyController !== controller) return;
-    data.symbol = normalizeSymbol(data.symbol) || symbol;
-    data.filings = annotateFilings(data.filings);
     state.company = { symbol, status: 'ready', data, error: null };
     rememberRecent(data);
+    if (!hasQuote(data)) retryQuoteLater(symbol);
     getHistory(symbol, state.range).catch(() => {}); // warm the chart
     if (state.newsSupported) loadNews(symbol);
   } catch (error) {
@@ -361,8 +413,9 @@ function updateChrome() {
 function renderHealth() {
   const el = byId('apiStatus');
   if (!el) return;
-  el.dataset.status = state.health.status;
-  el.querySelector('.status-label').textContent = state.health.label;
+  const busy = state.health.status === 'online' && document.documentElement.hasAttribute('data-market-waiting');
+  el.dataset.status = busy ? 'checking' : state.health.status;
+  el.querySelector('.status-label').textContent = busy ? 'Data busy' : state.health.label;
   el.title = state.health.status === 'offline' ? 'The research API is unreachable. Click to retry.' : `API status: ${state.health.label}. Click to re-check.`;
 }
 
@@ -371,7 +424,8 @@ function renderHealth() {
 const isCurrent = (token) => token === renderToken;
 
 function chartLoading(el) {
-  setHtml(el, loadingBlock('Loading market history…'));
+  setHtml(el, loadingBlock(marketData.isWaiting() ? 'Market data is busy (free plan limit). Retrying automatically…' : 'Loading market history…'));
+  el.querySelector('.state-block span:last-child')?.setAttribute('data-market-wait', '');
 }
 
 function selectedIndex(rows, t) {
@@ -402,6 +456,12 @@ async function mountPrice(token) {
   }
   const summary = summarizeHistory(rows);
   setHtml(byId('priceStats'), priceStats(summary, range));
+  const stale = noteIfStale(symbol, range);
+  const staleEl = byId('priceStale');
+  if (staleEl) {
+    staleEl.hidden = !stale;
+    if (stale) staleEl.textContent = `Market data is busy. Showing prices saved ${formatDate(new Date(stale.at).toISOString(), { time: true })} UTC; they refresh automatically when you reopen this chart.`;
+  }
   // The quote service is sometimes unavailable (provider rate limits); fall back to the chart's last price.
   if (!(Number(state.company.data.market?.quote?.close) > 0)) {
     const priceEl = screen.querySelector('[data-quote-price]');
@@ -673,6 +733,12 @@ async function boot() {
   } else {
     api = createApi({ base: API_BASE });
   }
+  marketData = createMarketData({
+    fetchHistory: (symbol, range) => api.history(symbol, range).then((d) => prepareHistory(d, range)),
+    // Demo prices are synthetic and must not be saved next to real ones.
+    storage: DEMO ? null : { read: readJSON, write: writeJSON, remove: removeKey },
+    onStatus: onMarketStatus,
+  });
 
   state.device = watchDevice((profile) => {
     state.device = profile;

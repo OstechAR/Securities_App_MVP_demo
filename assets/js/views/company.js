@@ -13,6 +13,7 @@ function priceCard(d, state) {
       <span class="hint">${interaction}</span>
     </div>
     <div id="priceStats" class="stat-strip" aria-live="polite"></div>
+    <p id="priceStale" class="stale-note" role="status" hidden></p>
     <div id="priceChart" class="chart-box chart-price"></div>
     ${rangeControl(state.range, 'Price history range')}
     <div id="priceContext" class="context-panel" aria-live="polite"></div>
