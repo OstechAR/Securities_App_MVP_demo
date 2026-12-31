@@ -21,9 +21,19 @@ export function readObject(key) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
+/** Returns false when the value could not be saved (storage full or blocked). */
 export function writeJSON(key, value) {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function removeKey(key) {
+  try {
+    localStorage.removeItem(PREFIX + key);
   } catch {
     /* non-essential */
   }

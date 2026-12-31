@@ -41,6 +41,17 @@ The app re-renders when the device class, orientation or primary input (touch / 
 
 The rules live in `assets/js/training.js` (pure and unit-tested); `training-controller.js` handles quotes, storage and the chart.
 
+## Market prices
+
+Prices come from the API's market data provider (Twelve Data), on its free plan. That plan allows about 8 requests a minute and 800 a day, shared by every visitor. `assets/js/market-data.js` keeps the app working inside that limit:
+
+- Price history is saved in memory and in the browser (`localStorage`). A saved answer is reused for 2-15 minutes while the US market is open, and for hours while it is closed.
+- Requests go through a queue. When the API answers "rate limit reached", the queue pauses, waits for the limit to refill and retries by itself. The chart shows a "Market data is busy" message meanwhile.
+- If the limit doesn't lift, the last saved prices are shown and labelled as saved.
+- The training zone takes each holding's current price from the same daily history its chart uses, so one request serves both.
+
+The limit is per API key, so this protects each visitor's session but cannot add capacity. Caching in the Worker, or a provider with a higher free limit, is the way to serve more visitors.
+
 ## Project layout
 
 ```
@@ -58,6 +69,7 @@ assets/js/
   links.js                 Outbound news / SEC research links
   training.js              Training-zone rules: seasons, orders, valuation, replay
   training-controller.js   Training-zone quotes, persistence and chart
+  market-data.js           Price history: saved answers, request queue, rate-limit retry
   format.js                Number/date formatting
   dom.js                   Auto-escaping html`` templates, URL sanitizing
   components/              chart, typeahead, toast

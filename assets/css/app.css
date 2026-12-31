@@ -1151,6 +1151,15 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.stale-note {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid #58452c;
+  border-radius: 10px;
+  background: #17130e;
+  color: var(--gold-2);
+  font-size: 12.5px;
+}
 .chart-box {
   position: relative;
   height: 260px;
